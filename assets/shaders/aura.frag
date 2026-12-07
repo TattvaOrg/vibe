@@ -115,13 +115,15 @@ void main() {
             // Dynamic perimeter beam gradient using album-art or custom primary/secondary colors
             vec3 beam_tint = mix(u_primary_color, u_secondary_color, smoothstep(0.0, 0.85, tail_progress));
             vec3 tracer_color = mix(beam_tint, vec3(1.0), clamp(core * 0.65 * (1.0 - tail_progress * 0.5), 0.0, 1.0));
-            float tracer_brightness = (core + bloom) * tail_falloff;
+            float tracer_alpha = clamp((core + bloom) * tail_falloff, 0.0, 1.0);
 
-            final_rgb += tracer_color * tracer_brightness;
-            final_alpha = max(final_alpha, clamp(tracer_brightness * 0.95, 0.0, 1.0));
+            // Premultiplied additive composite over the ambient edge aura
+            final_rgb += tracer_color * tracer_alpha;
+            final_alpha = max(final_alpha, tracer_alpha);
         }
     }
 
-    // Output transparent click-through composite
-    frag_color = vec4(final_rgb, clamp(final_alpha, 0.0, 1.0));
+    // Output premultiplied alpha for Wayland transparent layer-shell compositing
+    float out_alpha = clamp(final_alpha, 0.0, 1.0);
+    frag_color = vec4(clamp(final_rgb, 0.0, 1.0), out_alpha);
 }
