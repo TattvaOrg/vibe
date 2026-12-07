@@ -49,10 +49,18 @@ pub fn run_settings_window(state: AppState) -> Result<()> {
     let timer = slint::Timer::default();
     let state_for_timer = state.clone();
     let window_handle_timer = window.as_weak();
+    let started_at = std::time::Instant::now();
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(200), move || {
         if let Some(w) = window_handle_timer.upgrade() {
             let m = state_for_timer.media();
             let a = state_for_timer.audio();
+            let has_signal = m.playing || !m.title.is_empty() || a.energy > 0.02;
+
+            if w.get_is_loading()
+                && (has_signal || started_at.elapsed() >= std::time::Duration::from_millis(1500))
+            {
+                w.set_is_loading(false);
+            }
 
             if m.playing {
                 w.set_track_title(m.title.into());
