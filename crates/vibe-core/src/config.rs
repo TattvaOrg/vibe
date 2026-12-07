@@ -76,6 +76,26 @@ pub struct VibConfig {
     #[serde(default)]
     pub animation_mode: AnimationMode,
 
+    /// Number of gradient colors (1 or 2).
+    #[serde(default = "default_gradient_colors")]
+    pub gradient_colors: u8,
+
+    /// Extra top-edge clearance for notch / top panel.
+    #[serde(default)]
+    pub notch_compatibility: bool,
+
+    /// Override album art colors with custom Primary / Secondary colors.
+    #[serde(default)]
+    pub override_album_color: bool,
+
+    /// Keep display awake while vibe is running.
+    #[serde(default)]
+    pub keep_screen_awake: bool,
+
+    /// Automatically check for updates.
+    #[serde(default = "default_check_updates_auto")]
+    pub check_updates_auto: bool,
+
     /// Primary glow colour (linear RGB).
     #[serde(default = "default_primary_color")]
     pub primary_color: [f32; 3],
@@ -111,10 +131,10 @@ pub struct VibConfig {
 
 // ── serde default helpers ────────────────────────────────────────────
 
-fn default_glow_thickness() -> f32 { 40.0 }
-fn default_glow_diffusion() -> f32 { 0.5 }
-fn default_glow_intensity() -> f32 { 0.7 }
-fn default_tracer_enabled() -> bool { true }
+fn default_glow_thickness() -> f32 { 48.0 }
+fn default_glow_diffusion() -> f32 { 0.65 }
+fn default_glow_intensity() -> f32 { 0.75 }
+fn default_tracer_enabled() -> bool { false }
 fn default_tracer_speed() -> f32 { 1.0 }
 fn default_tracer_tail_length() -> f32 { 0.45 }
 fn default_tracer_direction() -> TracerDirection { TracerDirection::Clockwise }
@@ -125,6 +145,8 @@ fn default_tracer_run_length() -> f32 { 1.0 }
 fn default_tracer_pause_duration_ms() -> u32 { 2500 }
 fn default_tracer_pause_charge_up() -> bool { true }
 fn default_tracer_pause_beat_breakout() -> bool { true }
+fn default_gradient_colors() -> u8 { 2 }
+fn default_check_updates_auto() -> bool { true }
 fn default_primary_color() -> [f32; 3] { [0.22, 0.74, 0.97] }
 fn default_secondary_color() -> [f32; 3] { [0.39, 0.40, 0.95] }
 fn default_color_weight() -> f32 { 0.6 }
@@ -153,6 +175,11 @@ impl Default for VibConfig {
             tracer_pause_beat_breakout: default_tracer_pause_beat_breakout(),
             beat_sensitivity: BeatSensitivity::default(),
             animation_mode: AnimationMode::default(),
+            gradient_colors: default_gradient_colors(),
+            notch_compatibility: false,
+            override_album_color: false,
+            keep_screen_awake: false,
+            check_updates_auto: default_check_updates_auto(),
             primary_color: default_primary_color(),
             secondary_color: default_secondary_color(),
             color_weight: default_color_weight(),

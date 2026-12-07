@@ -186,13 +186,28 @@ impl OverlayRenderer {
             self.set_uniform_1f("u_diffusion", config.glow_diffusion);
             self.set_uniform_1f("u_intensity", config.glow_intensity);
 
-            let primary = palette.primary.to_array();
-            let secondary = palette.secondary.to_array();
+            let primary = if config.override_album_color {
+                config.primary_color
+            } else {
+                palette.primary.to_array()
+            };
+            let secondary = if config.gradient_colors <= 1 {
+                primary
+            } else if config.override_album_color {
+                config.secondary_color
+            } else {
+                palette.secondary.to_array()
+            };
             self.set_uniform_3f("u_primary_color", primary[0], primary[1], primary[2]);
             self.set_uniform_3f("u_secondary_color", secondary[0], secondary[1], secondary[2]);
             self.set_uniform_1f("u_color_weight", config.color_weight);
             self.set_uniform_1f("u_corner_radius", config.corner_radius);
-            self.set_uniform_1f("u_screen_inset", config.screen_inset);
+            let inset = if config.notch_compatibility {
+                config.screen_inset + 24.0
+            } else {
+                config.screen_inset
+            };
+            self.set_uniform_1f("u_screen_inset", inset);
 
             self.set_uniform_1i("u_tracer_enabled", if config.tracer_enabled { 1 } else { 0 });
             self.set_uniform_1f("u_tracer_position", self.tracer_position);
