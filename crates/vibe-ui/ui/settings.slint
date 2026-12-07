@@ -1,443 +1,506 @@
-import { Slider, Button, Switch, ScrollView } from "std-widgets.slint";
+import { Slider, ComboBox, ScrollView } from "std-widgets.slint";
 
-component ChoicePill inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked();
+component LumnSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled();
 
-    background: active ? #6366f1 : #18181b;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: active ? #818cf8 : #27272a;
-    height: 32px;
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? #0a84ff : #3a3a3c;
+    animate background { duration: 150ms; }
 
-    TouchArea {
-        clicked => { root.clicked(); }
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff;
+        y: 2px;
+        x: root.checked ? 18px : 2px;
+        animate x { duration: 150ms; easing: ease-out; }
     }
 
+    TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+component ColorWheelPicker inherits VerticalLayout {
+    in property <string> label;
+    in property <image> wheel-image;
+    in property <color> selected-color;
+    in-out property <float> norm-x: 0.5;
+    in-out property <float> norm-y: 0.5;
+    in property <bool> enabled: true;
+    callback color-picked(float, float);
+
+    spacing: 6px;
+    alignment: center;
+
     Text {
-        text: root.text;
-        color: root.active ? #ffffff : #a1a1aa;
-        font-size: 12px;
-        font-weight: root.active ? 600 : 400;
+        text: root.label;
+        color: #a1a1aa;
+        font-size: 11px;
         horizontal-alignment: center;
-        vertical-alignment: center;
+    }
+
+    Rectangle {
+        width: 104px;
+        height: 104px;
+        border-radius: 52px;
+        clip: true;
+        opacity: root.enabled ? 1.0 : 0.45;
+        border-width: 2px;
+        border-color: #2c2c2e;
+
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.wheel-image;
+            image-fit: cover;
+        }
+
+        // White selection ring indicator
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background: root.selected-color;
+            border-width: 2px;
+            border-color: #ffffff;
+            x: clamp(root.norm-x * 104px - 6px, 4px, 88px);
+            y: clamp(root.norm-y * 104px - 6px, 4px, 88px);
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)) {
+                    root.norm-x = clamp(self.mouse-x / 104px, 0.0, 1.0);
+                    root.norm-y = clamp(self.mouse-y / 104px, 0.0, 1.0);
+                    root.color-picked(root.norm-x, root.norm-y);
+                }
+            }
+        }
     }
 }
 
 export component SettingsWindow inherits Window {
-    title: "vibe — Ambient Lighting";
-    preferred-width: 660px;
-    preferred-height: 720px;
-    background: #09090b;
+    title: "vibe";
+    preferred-width: 940px;
+    preferred-height: 640px;
+    background: #0a0a0c;
 
-    in-out property <float> glow-thickness: 40.0;
-    in-out property <float> glow-diffusion: 0.5;
-    in-out property <float> glow-intensity: 0.7;
+    // Lumn Settings Properties
+    in-out property <int> gradient-index: 1; // 0 = 1 Color, 1 = 2 Colors
+    in-out property <int> animation-index: 1; // 0 = Default, 1 = Music Sync, 2 = Idle, 3 = No Animation
+    in-out property <bool> notch-compatibility: false;
+    in-out property <float> glow-thickness: 48.0;
+    in-out property <float> glow-intensity: 0.75;
+    in-out property <bool> override-album-color: false;
+    in-out property <bool> keep-screen-awake: false;
+    in-out property <bool> check-updates-auto: true;
+    in-out property <bool> settings-visible: true;
 
-    in-out property <bool> tracer-enabled: true;
-    in-out property <float> tracer-speed: 1.0;
-    in-out property <float> tracer-tail: 0.4;
-    in-out property <float> tracer-width: 6.0;
-    in-out property <float> tracer-glow: 0.7;
-    in-out property <int> tracer-direction: 0; // 0=Clockwise, 1=CounterClockwise
+    // Color Wheel State
+    in property <image> color-wheel-img;
+    in-out property <color> primary-preview: #38bdf8;
+    in-out property <color> secondary-preview: #6366f1;
+    in-out property <float> primary-x: 0.75;
+    in-out property <float> primary-y: 0.35;
+    in-out property <float> secondary-x: 0.35;
+    in-out property <float> secondary-y: 0.25;
 
-    in-out property <bool> tracer-pause-enabled: false;
-    in-out property <float> tracer-run-length: 1.0;
-    in-out property <float> tracer-pause-duration-ms: 2500.0;
-    in-out property <bool> tracer-pause-charge-up: true;
-    in-out property <bool> tracer-pause-beat-breakout: true;
-
-    in-out property <int> animation-mode: 0; // 0=Orbit, 1=BeatPulse, 2=FluidWave, 3=Breathe, 4=Steady
-    in-out property <bool> is-loading: true;
+    // Now-Playing State
+    in property <image> album-art;
+    in-out property <bool> has-album-art: false;
+    in-out property <bool> is-playing: false;
     in-out property <string> track-title: "No track playing";
     in-out property <string> track-artist: "Offline";
+    in-out property <string> app-version: "0.0.4";
+    in-out property <string> update-status: "";
 
     callback config-changed();
-    callback direction-changed(int);
+    callback gradient-changed(int);
+    callback animation-changed(int);
+    callback primary-color-picked(float, float);
+    callback secondary-color-picked(float, float);
+    callback check-updates();
     callback close-window();
 
-    ScrollView {
-        VerticalLayout {
-            padding: 20px;
-            spacing: 16px;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
 
-            // Header Title
-            HorizontalLayout {
+        // Left Stage: Lumn Now-Playing View (no Lyrics)
+        Rectangle {
+            horizontal-stretch: 1;
+            background: #0d0d10;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #1f1f24;
+            clip: true;
+
+            // Ambient stage edge aura matching Primary / Secondary colors
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: root.gradient-index == 0
+                    ? @radial-gradient(circle, transparent 42%, root.primary-preview 100%)
+                    : @linear-gradient(135deg, root.primary-preview 0%, transparent 40%, transparent 60%, root.secondary-preview 100%);
+                opacity: clamp(root.glow-intensity * 0.45, 0.1, 0.55);
+            }
+
+            // Inner dark stage mask leaving soft ambient edge light
+            Rectangle {
+                x: clamp(root.glow-thickness * 0.28, 6.0, 26.0) * 1px;
+                y: (root.notch-compatibility ? 24.0 : clamp(root.glow-thickness * 0.28, 6.0, 26.0)) * 1px;
+                width: parent.width - self.x * 2;
+                height: parent.height - self.y - clamp(root.glow-thickness * 0.28, 6.0, 26.0) * 1px;
+                background: #0a0a0c;
+                border-radius: 14px;
+                opacity: 0.92;
+            }
+
+            VerticalLayout {
                 alignment: space-between;
+                padding: 28px;
+
+                // Top spacer
+                Rectangle { height: 8px; }
+
+                // Center Album Art & Track Info
                 VerticalLayout {
-                    spacing: 2px;
+                    alignment: center;
+                    spacing: 14px;
+
+                    Rectangle {
+                        width: 210px;
+                        height: 210px;
+                        border-radius: 18px;
+                        background: #18181b;
+                        border-width: 1px;
+                        border-color: #27272a;
+                        clip: true;
+
+                        if root.has-album-art : Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.album-art;
+                            image-fit: cover;
+                        }
+
+                        if !root.has-album-art : Text {
+                            text: "♪";
+                            font-size: 54px;
+                            color: #3f3f46;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: root.track-title;
+                            color: #f4f4f5;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.track-artist;
+                            color: #a1a1aa;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    // Playback Status Indicator
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 16px;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: #18181b;
+                            border-width: 1px;
+                            border-color: #27272a;
+                            Text {
+                                text: root.is-playing ? "❚❚" : "▶";
+                                color: #f4f4f5;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Lumn Dock Pill (Settings toggle only, no Lyrics)
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 20px;
+                        background: #18181b;
+                        border-width: 1px;
+                        border-color: #27272a;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            alignment: center;
+
+                            Rectangle {
+                                width: 88px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: root.settings-visible ? #27272a : transparent;
+                                Text {
+                                    text: "⚙ Settings";
+                                    color: #f4f4f5;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.settings-visible = !root.settings-visible;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right Panel: Lumn Popover Settings
+        if root.settings-visible : Rectangle {
+            width: 320px;
+            background: #161618;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #2a2a2e;
+
+            ScrollView {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    // Header
                     Text {
                         text: "vibe";
-                        font-size: 22px;
+                        font-size: 15px;
                         font-weight: 700;
                         color: #f4f4f5;
                     }
-                    Text {
-                        text: "Fluid Ambient Aura & Curved Contour Orbit for Linux";
-                        font-size: 12px;
-                        color: #71717a;
-                    }
-                }
-            }
 
-            // Live Preview Box (Gemini Border Beam Simulation)
-            Rectangle {
-                height: 130px;
-                background: #27272a;
-                border-radius: 12px;
-                clip: true;
-
-                // Animated Gemini Border Beam Layer (fades out cleanly when loaded)
-                Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    opacity: root.is-loading ? 1.0 : 0.0;
-                    animate opacity { duration: 400ms; easing: ease-out; }
-
-                    property <float> beam-t: root.is-loading ? mod(animation-tick() / 2.5s, 1.0) : 0.0;
-                    property <length> perim-w: parent.width;
-                    property <length> perim-h: parent.height;
-                    property <length> perim-d: beam-t * 2.0 * (perim-w + perim-h);
-                    property <length> beam-x:
-                        perim-d < perim-w ? perim-d :
-                        perim-d < perim-w + perim-h ? perim-w :
-                        perim-d < 2.0 * perim-w + perim-h ? perim-w - (perim-d - perim-w - perim-h) :
-                        0px;
-                    property <length> beam-y:
-                        perim-d < perim-w ? 0px :
-                        perim-d < perim-w + perim-h ? perim-d - perim-w :
-                        perim-d < 2.0 * perim-w + perim-h ? perim-h :
-                        perim-h - (perim-d - 2.0 * perim-w - perim-h);
-
-                    // Soft Gemini indigo/cyan outer halo
-                    Rectangle {
-                        width: 220px;
-                        height: 220px;
-                        x: parent.beam-x - 110px;
-                        y: parent.beam-y - 110px;
-                        background: @radial-gradient(circle, #6366f1 0%, #38bdf8 40%, transparent 72%);
-                        opacity: 0.7;
-                    }
-
-                    // Crisp white-core beam head
-                    Rectangle {
-                        width: 110px;
-                        height: 110px;
-                        x: parent.beam-x - 55px;
-                        y: parent.beam-y - 55px;
-                        background: @radial-gradient(circle, #ffffff 0%, #38bdf8 35%, transparent 70%);
-                    }
-                }
-
-                // Inner background mask leaving a 1.5px glowing border ring
-                Rectangle {
-                    x: 1.5px;
-                    y: 1.5px;
-                    width: parent.width - 3px;
-                    height: parent.height - 3px;
-                    background: #0d0d10;
-                    border-radius: 10.5px;
-
-                    // Simulated Display Edge Glow
-                    Rectangle {
-                        width: 460px;
-                        height: 96px;
-                        border-radius: 20px;
-                        border-width: clamp(root.tracer-width * 0.4, 1.5, 6.0) * 1px;
-                        border-color: #38bdf8;
-                        background: transparent;
-
-                        // Center Live Status
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 4px;
-                            Text {
-                                horizontal-alignment: center;
-                                text: root.track-title;
-                                font-size: 14px;
-                                font-weight: 600;
-                                color: #f4f4f5;
-                            }
-                            Text {
-                                horizontal-alignment: center;
-                                text: root.track-artist;
-                                font-size: 12px;
-                                color: #a1a1aa;
+                    // Gradient
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Gradient"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        ComboBox {
+                            width: 135px;
+                            model: ["1 Color", "2 Colors"];
+                            current-index <=> root.gradient-index;
+                            selected(val) => {
+                                root.gradient-changed(root.gradient-index);
+                                root.config-changed();
                             }
                         }
                     }
-                }
-            }
 
-            // Gemini Border Beam Controls Card
-            Rectangle {
-                background: #121214;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: #27272a;
+                    // Animation
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Animation"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        ComboBox {
+                            width: 135px;
+                            model: ["Default", "Music Sync", "Idle", "No Animation"];
+                            current-index <=> root.animation-index;
+                            selected(val) => {
+                                root.animation-changed(root.animation-index);
+                                root.config-changed();
+                            }
+                        }
+                    }
 
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
+                    // Notch compatibility
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Notch compatibility"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        LumnSwitch {
+                            checked <=> root.notch-compatibility;
+                            toggled => { root.config-changed(); }
+                        }
+                    }
 
+                    Rectangle { height: 1px; background: #27272a; }
+
+                    // Thickness
+                    VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "Thickness"; color: #e4e4e7; font-size: 12px; }
+                            Text { text: Math.round(root.glow-thickness) + "px"; color: #a1a1aa; font-size: 11px; }
+                        }
+                        Slider {
+                            minimum: 12.0;
+                            maximum: 100.0;
+                            value <=> root.glow-thickness;
+                            changed => { root.config-changed(); }
+                        }
+                    }
+
+                    // Glow
+                    VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "Glow"; color: #e4e4e7; font-size: 12px; }
+                            Text { text: Math.round(root.glow-intensity * 100) + "%"; color: #a1a1aa; font-size: 11px; }
+                        }
+                        Slider {
+                            minimum: 0.1;
+                            maximum: 1.0;
+                            value <=> root.glow-intensity;
+                            changed => { root.config-changed(); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: #27272a; }
+
+                    // Override album color
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Override album color"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        LumnSwitch {
+                            checked <=> root.override-album-color;
+                            toggled => { root.config-changed(); }
+                        }
+                    }
+
+                    // Primary & Secondary Color Wheels
+                    HorizontalLayout {
+                        alignment: space-around;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+
+                        ColorWheelPicker {
+                            label: "Primary";
+                            wheel-image: root.color-wheel-img;
+                            selected-color: root.primary-preview;
+                            norm-x <=> root.primary-x;
+                            norm-y <=> root.primary-y;
+                            enabled: root.override-album-color;
+                            color-picked(nx, ny) => {
+                                root.override-album-color = true;
+                                root.primary-color-picked(nx, ny);
+                                root.config-changed();
+                            }
+                        }
+
+                        if root.gradient-index == 1 : ColorWheelPicker {
+                            label: "Secondary";
+                            wheel-image: root.color-wheel-img;
+                            selected-color: root.secondary-preview;
+                            norm-x <=> root.secondary-x;
+                            norm-y <=> root.secondary-y;
+                            enabled: root.override-album-color;
+                            color-picked(nx, ny) => {
+                                root.override-album-color = true;
+                                root.secondary-color-picked(nx, ny);
+                                root.config-changed();
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: #27272a; }
+
+                    // Display
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Display"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        ComboBox {
+                            width: 155px;
+                            model: ["Primary Display"];
+                            current-index: 0;
+                        }
+                    }
+
+                    // Keep screen awake
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Keep screen awake"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        LumnSwitch {
+                            checked <=> root.keep-screen-awake;
+                            toggled => { root.config-changed(); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: #27272a; }
+
+                    // Version & Updates
                     HorizontalLayout {
                         alignment: space-between;
                         Text {
-                            text: "Gemini Border Beam";
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: #f4f4f5;
+                            text: "Version " + root.app-version;
+                            color: #a1a1aa;
+                            font-size: 11px;
+                            vertical-alignment: center;
                         }
-                        Switch {
-                            checked: root.tracer-enabled;
-                            toggled => { root.tracer-enabled = self.checked; root.config-changed(); }
-                        }
-                    }
-
-                    // Direction Selection
-                    Text { text: "Orbit Direction"; color: #a1a1aa; font-size: 13px; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        ChoicePill {
-                            text: "Clockwise";
-                            active: root.tracer-direction == 0;
-                            clicked => {
-                                root.tracer-direction = 0;
-                                root.direction-changed(0);
-                                root.config-changed();
-                            }
-                        }
-                        ChoicePill {
-                            text: "Counter-Clockwise";
-                            active: root.tracer-direction == 1;
-                            clicked => {
-                                root.tracer-direction = 1;
-                                root.direction-changed(1);
-                                root.config-changed();
-                            }
-                        }
-                    }
-
-                    // Line Width
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Line Width / Thickness"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.tracer-width) + "px"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 1.0;
-                        maximum: 24.0;
-                        value: root.tracer-width;
-                        changed(val) => { root.tracer-width = val; root.config-changed(); }
-                    }
-
-                    // Line Glow / Bloom
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Line Glow / Bloom Intensity"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.tracer-glow * 100) + "%"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 0.0;
-                        maximum: 1.0;
-                        value: root.tracer-glow;
-                        changed(val) => { root.tracer-glow = val; root.config-changed(); }
-                    }
-
-                    // Orbit Velocity
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Orbit Velocity"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.tracer-speed * 100) + "%"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 0.2;
-                        maximum: 3.0;
-                        value: root.tracer-speed;
-                        changed(val) => { root.tracer-speed = val; root.config-changed(); }
-                    }
-
-                    // Comet Tail Length
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Comet Tail Length"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.tracer-tail * 100) + "%"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 0.1;
-                        maximum: 1.0;
-                        value: root.tracer-tail;
-                        changed(val) => { root.tracer-tail = val; root.config-changed(); }
-                    }
-                }
-            }
-
-            // Controls Card: Intermittent Periodic Pause & Move
-            Rectangle {
-                background: #121214;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: #27272a;
-
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-
-                    HorizontalLayout {
-                        alignment: space-between;
-                        VerticalLayout {
-                            spacing: 2px;
+                        Rectangle {
+                            width: 126px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: #27272a;
                             Text {
-                                text: "Intermittent Periodic Pause & Move";
-                                font-size: 14px;
-                                font-weight: 600;
+                                text: root.update-status == "" ? "Check for Updates..." : root.update-status;
                                 color: #f4f4f5;
-                            }
-                            Text {
-                                text: "Pauses in place after traveling set distance, stays visible, then resumes";
                                 font-size: 11px;
-                                color: #71717a;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => { root.check-updates(); }
                             }
                         }
-                        Switch {
-                            checked: root.tracer-pause-enabled;
-                            toggled => { root.tracer-pause-enabled = self.checked; root.config-changed(); }
-                        }
-                    }
-
-                    if root.tracer-pause-enabled: VerticalLayout {
-                        spacing: 12px;
-
-                        // Run Length
-                        HorizontalLayout {
-                            alignment: space-between;
-                            Text { text: "Run Distance Before Pause"; color: #a1a1aa; font-size: 13px; }
-                            Text {
-                                text: Math.round(root.tracer-run-length * 100) + "% (" +
-                                      (root.tracer-run-length < 0.4 ? "1 edge" :
-                                       root.tracer-run-length < 0.8 ? "half screen" :
-                                       root.tracer-run-length < 1.4 ? "1 loop" :
-                                       Math.round(root.tracer-run-length) + " loops") + ")";
-                                color: #f4f4f5;
-                                font-size: 13px;
-                            }
-                        }
-                        Slider {
-                            minimum: 0.25;
-                            maximum: 3.0;
-                            value: root.tracer-run-length;
-                            changed(val) => { root.tracer-run-length = val; root.config-changed(); }
-                        }
-
-                        // Pause Duration in ms
-                        HorizontalLayout {
-                            alignment: space-between;
-                            Text { text: "Pause Duration (ms)"; color: #a1a1aa; font-size: 13px; }
-                            Text { text: Math.round(root.tracer-pause-duration-ms) + " ms"; color: #f4f4f5; font-size: 13px; }
-                        }
-                        Slider {
-                            minimum: 200.0;
-                            maximum: 10000.0;
-                            value: root.tracer-pause-duration-ms;
-                            changed(val) => { root.tracer-pause-duration-ms = val; root.config-changed(); }
-                        }
-
-                        // Glow Surge Charge-up toggle
-                        HorizontalLayout {
-                            alignment: space-between;
-                            VerticalLayout {
-                                spacing: 2px;
-                                Text { text: "Glow Surge Charge-up"; color: #f4f4f5; font-size: 13px; }
-                                Text { text: "Swells bloom and width gently while paused in place"; color: #71717a; font-size: 11px; }
-                            }
-                            Switch {
-                                checked: root.tracer-pause-charge-up;
-                                toggled => { root.tracer-pause-charge-up = self.checked; root.config-changed(); }
-                            }
-                        }
-
-                        // Audio Bass Breakout toggle
-                        HorizontalLayout {
-                            alignment: space-between;
-                            VerticalLayout {
-                                spacing: 2px;
-                                Text { text: "Audio Bass Breakout"; color: #f4f4f5; font-size: 13px; }
-                                Text { text: "Heavy bass drops trigger early launch from pause"; color: #71717a; font-size: 11px; }
-                            }
-                            Switch {
-                                checked: root.tracer-pause-beat-breakout;
-                                toggled => { root.tracer-pause-beat-breakout = self.checked; root.config-changed(); }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Controls Card: Ambient Aura Dial
-            Rectangle {
-                background: #121214;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: #27272a;
-
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-
-                    Text {
-                        text: "Display Edge Aura Glow";
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: #f4f4f5;
                     }
 
                     HorizontalLayout {
                         alignment: space-between;
-                        Text { text: "Glow Thickness (px)"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.glow-thickness) + "px"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 1.0;
-                        maximum: 120.0;
-                        value: root.glow-thickness;
-                        changed(val) => { root.glow-thickness = val; root.config-changed(); }
+                        Text { text: "Check automatically"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        LumnSwitch {
+                            checked <=> root.check-updates-auto;
+                            toggled => { root.config-changed(); }
+                        }
                     }
 
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Diffusion / Spread"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.glow-diffusion * 100) + "%"; color: #f4f4f5; font-size: 13px; }
+                    // Quit vibe button
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 8px;
+                        background: #27272a;
+                        Text {
+                            text: "Quit vibe";
+                            color: #f4f4f5;
+                            font-size: 12px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.close-window(); }
+                        }
                     }
-                    Slider {
-                        minimum: 0.05;
-                        maximum: 1.0;
-                        value: root.glow-diffusion;
-                        changed(val) => { root.glow-diffusion = val; root.config-changed(); }
-                    }
-
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Brightness Intensity"; color: #a1a1aa; font-size: 13px; }
-                        Text { text: Math.round(root.glow-intensity * 100) + "%"; color: #f4f4f5; font-size: 13px; }
-                    }
-                    Slider {
-                        minimum: 0.0;
-                        maximum: 1.0;
-                        value: root.glow-intensity;
-                        changed(val) => { root.glow-intensity = val; root.config-changed(); }
-                    }
-                }
-            }
-
-            // Footer Actions
-            HorizontalLayout {
-                alignment: end;
-                spacing: 12px;
-
-                Button {
-                    text: "Apply & Close";
-                    clicked => { root.close-window(); }
                 }
             }
         }
