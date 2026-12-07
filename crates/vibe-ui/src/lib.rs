@@ -108,7 +108,7 @@ fn load_album_art_image(art_url: &str) -> Option<Image> {
     Some(Image::from_rgba8(buffer))
 }
 
-/// Launch the Lumn-inspired Slint settings & now-playing window.
+/// Launch the Slint settings & now-playing window.
 pub fn run_settings_window(state: AppState) -> Result<()> {
     let window = SettingsWindow::new().map_err(|e| anyhow::anyhow!("Failed to create window: {:?}", e))?;
 
@@ -119,12 +119,14 @@ pub fn run_settings_window(state: AppState) -> Result<()> {
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_gradient_index(if config.gradient_colors <= 1 { 0 } else { 1 });
     window.set_animation_index(match config.animation_mode {
-        AnimationMode::FluidWave => 0,
-        AnimationMode::BeatPulse | AnimationMode::OrbitTracer => 1,
-        AnimationMode::AmbientBreathe => 2,
-        AnimationMode::SteadyGlow => 3,
+        AnimationMode::OrbitTracer => 0,
+        AnimationMode::BeatPulse => 1,
+        AnimationMode::FluidWave => 2,
+        AnimationMode::AmbientBreathe => 3,
+        AnimationMode::SteadyGlow => 4,
     });
-    window.set_notch_compatibility(config.notch_compatibility);
+    window.set_tracer_enabled(config.tracer_enabled);
+    window.set_tracer_width(config.tracer_width);
     window.set_glow_thickness(config.glow_thickness);
     window.set_glow_intensity(config.glow_intensity);
     window.set_override_album_color(config.override_album_color);
@@ -210,9 +212,10 @@ pub fn run_settings_window(state: AppState) -> Result<()> {
     window.on_animation_changed(move |idx| {
         let mut cfg = state_anim.config();
         cfg.animation_mode = match idx {
-            0 => AnimationMode::FluidWave,
+            0 => AnimationMode::OrbitTracer,
             1 => AnimationMode::BeatPulse,
-            2 => AnimationMode::AmbientBreathe,
+            2 => AnimationMode::FluidWave,
+            3 => AnimationMode::AmbientBreathe,
             _ => AnimationMode::SteadyGlow,
         };
         state_anim.set_config(cfg.clone());
@@ -249,13 +252,36 @@ pub fn run_settings_window(state: AppState) -> Result<()> {
         let _ = cfg.save();
     });
 
+    // Monochrome white preset
+    let state_white = state.clone();
+    let wh_white = window.as_weak();
+    window.on_set_monochrome_white(move || {
+        let white = [1.0, 1.0, 1.0];
+        if let Some(w) = wh_white.upgrade() {
+            let c = rgb_to_slint_color(white);
+            w.set_primary_preview(c);
+            w.set_secondary_preview(c);
+            w.set_primary_x(0.5);
+            w.set_primary_y(0.5);
+            w.set_secondary_x(0.5);
+            w.set_secondary_y(0.5);
+        }
+        let mut cfg = state_white.config();
+        cfg.override_album_color = true;
+        cfg.primary_color = white;
+        cfg.secondary_color = white;
+        state_white.set_config(cfg.clone());
+        let _ = cfg.save();
+    });
+
     // General settings changed
     let state_cfg = state.clone();
     let wh_cfg = window.as_weak();
     window.on_config_changed(move || {
         if let Some(w) = wh_cfg.upgrade() {
             let mut cfg = state_cfg.config();
-            cfg.notch_compatibility = w.get_notch_compatibility();
+            cfg.tracer_enabled = w.get_tracer_enabled();
+            cfg.tracer_width = w.get_tracer_width();
             cfg.glow_thickness = w.get_glow_thickness();
             cfg.glow_intensity = w.get_glow_intensity();
             cfg.override_album_color = w.get_override_album_color();

@@ -80,10 +80,6 @@ pub struct VibConfig {
     #[serde(default = "default_gradient_colors")]
     pub gradient_colors: u8,
 
-    /// Extra top-edge clearance for notch / top panel.
-    #[serde(default)]
-    pub notch_compatibility: bool,
-
     /// Override album art colors with custom Primary / Secondary colors.
     #[serde(default)]
     pub override_album_color: bool,
@@ -134,11 +130,11 @@ pub struct VibConfig {
 fn default_glow_thickness() -> f32 { 48.0 }
 fn default_glow_diffusion() -> f32 { 0.65 }
 fn default_glow_intensity() -> f32 { 0.75 }
-fn default_tracer_enabled() -> bool { false }
+fn default_tracer_enabled() -> bool { true }
 fn default_tracer_speed() -> f32 { 1.0 }
 fn default_tracer_tail_length() -> f32 { 0.45 }
 fn default_tracer_direction() -> TracerDirection { TracerDirection::Clockwise }
-fn default_tracer_width() -> f32 { 3.0 }
+fn default_tracer_width() -> f32 { 2.0 }
 fn default_tracer_glow() -> f32 { 0.7 }
 fn default_tracer_pause_enabled() -> bool { false }
 fn default_tracer_run_length() -> f32 { 1.0 }
@@ -176,7 +172,6 @@ impl Default for VibConfig {
             beat_sensitivity: BeatSensitivity::default(),
             animation_mode: AnimationMode::default(),
             gradient_colors: default_gradient_colors(),
-            notch_compatibility: false,
             override_album_color: false,
             keep_screen_awake: false,
             check_updates_auto: default_check_updates_auto(),

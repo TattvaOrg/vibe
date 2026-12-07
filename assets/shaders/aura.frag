@@ -109,13 +109,11 @@ void main() {
             float active_half_w = base_half_w * (1.0 + u_beat_energy * 0.45);
             float active_glow = max(u_tracer_glow, 0.05) * (1.0 + u_beat_energy * 0.6);
 
-            float core = smoothstep(active_half_w, 0.25, dist_from_edge) * 1.85;
+            float core = smoothstep(active_half_w, 0.2, dist_from_edge) * 1.9;
             float bloom = exp(-dist_from_edge / (active_half_w * 2.6 + 5.0)) * active_glow * 1.5;
 
-            // Gemini border beam gradient: white head -> cyan -> indigo/violet tail
-            vec3 gemini_cyan = vec3(0.22, 0.78, 1.0);
-            vec3 gemini_indigo = vec3(0.45, 0.40, 0.98);
-            vec3 beam_tint = mix(gemini_cyan, gemini_indigo, smoothstep(0.0, 0.85, tail_progress));
+            // Dynamic perimeter beam gradient using album-art or custom primary/secondary colors
+            vec3 beam_tint = mix(u_primary_color, u_secondary_color, smoothstep(0.0, 0.85, tail_progress));
             vec3 tracer_color = mix(beam_tint, vec3(1.0), clamp(core * 0.65 * (1.0 - tail_progress * 0.5), 0.0, 1.0));
             float tracer_brightness = (core + bloom) * tail_falloff;
 
