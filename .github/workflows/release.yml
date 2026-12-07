@@ -2,10 +2,21 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
       - 'vibe-v*'
+  release:
+    types:
+      - published
+      - created
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to update rolling-main)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -18,8 +29,52 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine release target & changed files
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=rolling-main" >> "$GITHUB_OUTPUT"
+            echo "rolling=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              if git diff --name-only HEAD~1 HEAD | grep -qE '^(crates/|assets/shaders/|Cargo\.(toml|lock)$)'; then
+                echo "should_build=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "No Rust, Slint, GLSL, or Cargo changes detected; skipping build."
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+              fi
+            else
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Update rolling-main tag
+        if: steps.target.outputs.rolling == 'true' && steps.target.outputs.should_build == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f rolling-main "${{ github.sha }}"
+          git push -f origin rolling-main
 
       - name: Install system dependencies
+        if: steps.target.outputs.should_build == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -35,15 +90,19 @@ jobs:
             libx11-dev
 
       - name: Install Rust toolchain
+        if: steps.target.outputs.should_build == 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Rust Cache
+        if: steps.target.outputs.should_build == 'true'
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
+        if: steps.target.outputs.should_build == 'true'
         run: cargo build --release
 
       - name: Prepare release artifacts
+        if: steps.target.outputs.should_build == 'true'
         run: |
           mkdir -p dist
           cp target/release/vibe dist/vibe
@@ -52,7 +111,7 @@ jobs:
           strip dist/vibe-x86_64-unknown-linux-gnu
 
           # Create distribution tarball
-          tar -czvf dist/vibe-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz \
+          tar -czvf "dist/vibe-${{ steps.target.outputs.tag }}-x86_64-unknown-linux-gnu.tar.gz" \
             -C dist vibe \
             -C ../ README.md LICENSE install.sh
 
@@ -61,9 +120,27 @@ jobs:
           sha256sum vibe vibe-x86_64-unknown-linux-gnu *.tar.gz > SHA256SUMS.txt
           cd ..
 
-      - name: Upload binaries to GitHub Release
+      - name: Upload binaries to rolling-main release
+        if: steps.target.outputs.rolling == 'true' && steps.target.outputs.should_build == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: rolling-main
+          name: Rolling Main Build
+          body: "Automated rolling build from the `main` branch (commit `${{ github.sha }}`)."
+          files: |
+            dist/vibe
+            dist/vibe-x86_64-unknown-linux-gnu
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          draft: false
+          prerelease: true
+          make_latest: false
+
+      - name: Upload binaries to GitHub Release
+        if: steps.target.outputs.rolling == 'false' && steps.target.outputs.should_build == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.target.outputs.tag }}
           files: |
             dist/vibe
             dist/vibe-x86_64-unknown-linux-gnu
@@ -72,3 +149,4 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+          make_latest: true
