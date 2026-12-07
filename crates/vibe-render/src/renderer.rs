@@ -202,12 +202,7 @@ impl OverlayRenderer {
             self.set_uniform_3f("u_secondary_color", secondary[0], secondary[1], secondary[2]);
             self.set_uniform_1f("u_color_weight", config.color_weight);
             self.set_uniform_1f("u_corner_radius", config.corner_radius);
-            let inset = if config.notch_compatibility {
-                config.screen_inset + 24.0
-            } else {
-                config.screen_inset
-            };
-            self.set_uniform_1f("u_screen_inset", inset);
+            self.set_uniform_1f("u_screen_inset", config.screen_inset);
 
             self.set_uniform_1i("u_tracer_enabled", if config.tracer_enabled { 1 } else { 0 });
             self.set_uniform_1f("u_tracer_position", self.tracer_position);

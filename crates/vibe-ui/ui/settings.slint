@@ -1,13 +1,13 @@
-import { Slider, ComboBox, ScrollView } from "std-widgets.slint";
+import { Slider, ScrollView } from "std-widgets.slint";
 
-component LumnSwitch inherits Rectangle {
+component VibeSwitch inherits Rectangle {
     in-out property <bool> checked;
     callback toggled();
 
     width: 38px;
     height: 22px;
     border-radius: 11px;
-    background: root.checked ? #0a84ff : #3a3a3c;
+    background: root.checked ? #0a84ff : #27272a;
     animate background { duration: 150ms; }
 
     Rectangle {
@@ -25,6 +25,31 @@ component LumnSwitch inherits Rectangle {
             root.checked = !root.checked;
             root.toggled();
         }
+    }
+}
+
+component ChoicePill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+
+    background: active ? #0a84ff : #18181b;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: active ? #38bdf8 : #27272a;
+    height: 26px;
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.text;
+        color: root.active ? #ffffff : #a1a1aa;
+        font-size: 11px;
+        font-weight: root.active ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -48,13 +73,13 @@ component ColorWheelPicker inherits VerticalLayout {
     }
 
     Rectangle {
-        width: 104px;
-        height: 104px;
-        border-radius: 52px;
+        width: 100px;
+        height: 100px;
+        border-radius: 50px;
         clip: true;
         opacity: root.enabled ? 1.0 : 0.45;
         border-width: 2px;
-        border-color: #2c2c2e;
+        border-color: #27272a;
 
         Image {
             width: 100%;
@@ -71,15 +96,15 @@ component ColorWheelPicker inherits VerticalLayout {
             background: root.selected-color;
             border-width: 2px;
             border-color: #ffffff;
-            x: clamp(root.norm-x * 104px - 6px, 4px, 88px);
-            y: clamp(root.norm-y * 104px - 6px, 4px, 88px);
+            x: clamp(root.norm-x * 100px - 6px, 4px, 84px);
+            y: clamp(root.norm-y * 100px - 6px, 4px, 84px);
         }
 
         TouchArea {
             pointer-event(event) => {
                 if (event.button == PointerEventButton.left && (event.kind == PointerEventKind.down || event.kind == PointerEventKind.move)) {
-                    root.norm-x = clamp(self.mouse-x / 104px, 0.0, 1.0);
-                    root.norm-y = clamp(self.mouse-y / 104px, 0.0, 1.0);
+                    root.norm-x = clamp(self.mouse-x / 100px, 0.0, 1.0);
+                    root.norm-y = clamp(self.mouse-y / 100px, 0.0, 1.0);
                     root.color-picked(root.norm-x, root.norm-y);
                 }
             }
@@ -89,14 +114,15 @@ component ColorWheelPicker inherits VerticalLayout {
 
 export component SettingsWindow inherits Window {
     title: "vibe";
-    preferred-width: 940px;
-    preferred-height: 640px;
-    background: #0a0a0c;
+    preferred-width: 920px;
+    preferred-height: 660px;
+    background: #09090b;
 
-    // Lumn Settings Properties
+    // Overlay & Beam Settings
     in-out property <int> gradient-index: 1; // 0 = 1 Color, 1 = 2 Colors
-    in-out property <int> animation-index: 1; // 0 = Default, 1 = Music Sync, 2 = Idle, 3 = No Animation
-    in-out property <bool> notch-compatibility: false;
+    in-out property <int> animation-index: 0; // 0=Orbit, 1=BeatPulse, 2=FluidWave, 3=Breathe, 4=Steady
+    in-out property <bool> tracer-enabled: true;
+    in-out property <float> tracer-width: 2.0;
     in-out property <float> glow-thickness: 48.0;
     in-out property <float> glow-intensity: 0.75;
     in-out property <bool> override-album-color: false;
@@ -127,6 +153,7 @@ export component SettingsWindow inherits Window {
     callback animation-changed(int);
     callback primary-color-picked(float, float);
     callback secondary-color-picked(float, float);
+    callback set-monochrome-white();
     callback check-updates();
     callback close-window();
 
@@ -134,144 +161,161 @@ export component SettingsWindow inherits Window {
         padding: 16px;
         spacing: 16px;
 
-        // Left Stage: Lumn Now-Playing View (no Lyrics)
+        // Left Stage: Ambient Media Card with Border Beam
         Rectangle {
             horizontal-stretch: 1;
-            background: #0d0d10;
+            background: #27272a;
             border-radius: 16px;
-            border-width: 1px;
-            border-color: #1f1f24;
             clip: true;
 
-            // Ambient stage edge aura matching Primary / Secondary colors
+            // Animated 1.5px Border Beam around the card
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                background: root.gradient-index == 0
-                    ? @radial-gradient(circle, transparent 42%, root.primary-preview 100%)
-                    : @linear-gradient(135deg, root.primary-preview 0%, transparent 40%, transparent 60%, root.secondary-preview 100%);
-                opacity: clamp(root.glow-intensity * 0.45, 0.1, 0.55);
+                opacity: root.tracer-enabled ? 1.0 : 0.0;
+                animate opacity { duration: 350ms; easing: ease-out; }
+
+                property <float> beam-t: root.tracer-enabled ? mod(animation-tick() / 2.5s, 1.0) : 0.0;
+                property <length> perim-w: parent.width;
+                property <length> perim-h: parent.height;
+                property <length> perim-d: beam-t * 2.0 * (perim-w + perim-h);
+                property <length> beam-x:
+                    perim-d < perim-w ? perim-d :
+                    perim-d < perim-w + perim-h ? perim-w :
+                    perim-d < 2.0 * perim-w + perim-h ? perim-w - (perim-d - perim-w - perim-h) :
+                    0px;
+                property <length> beam-y:
+                    perim-d < perim-w ? 0px :
+                    perim-d < perim-w + perim-h ? perim-d - perim-w :
+                    perim-d < 2.0 * perim-w + perim-h ? perim-h :
+                    perim-h - (perim-d - 2.0 * perim-w - perim-h);
+
+                Rectangle {
+                    width: 240px;
+                    height: 240px;
+                    x: parent.beam-x - 120px;
+                    y: parent.beam-y - 120px;
+                    background: @radial-gradient(circle, root.primary-preview 0%, root.secondary-preview 45%, transparent 72%);
+                    opacity: 0.75;
+                }
+
+                Rectangle {
+                    width: 110px;
+                    height: 110px;
+                    x: parent.beam-x - 55px;
+                    y: parent.beam-y - 55px;
+                    background: @radial-gradient(circle, #ffffff 0%, root.primary-preview 38%, transparent 72%);
+                }
             }
 
-            // Inner dark stage mask leaving soft ambient edge light
+            // Inner matte-black stage mask leaving a 1.5px border beam ring
             Rectangle {
-                x: clamp(root.glow-thickness * 0.28, 6.0, 26.0) * 1px;
-                y: (root.notch-compatibility ? 24.0 : clamp(root.glow-thickness * 0.28, 6.0, 26.0)) * 1px;
-                width: parent.width - self.x * 2;
-                height: parent.height - self.y - clamp(root.glow-thickness * 0.28, 6.0, 26.0) * 1px;
-                background: #0a0a0c;
-                border-radius: 14px;
-                opacity: 0.92;
-            }
+                x: 1.5px;
+                y: 1.5px;
+                width: parent.width - 3px;
+                height: parent.height - 3px;
+                background: #09090b;
+                border-radius: 14.5px;
+                clip: true;
 
-            VerticalLayout {
-                alignment: space-between;
-                padding: 28px;
+                // Subtle inner ambient edge glow matching active colors
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: root.gradient-index == 0
+                        ? @radial-gradient(circle, transparent 48%, root.primary-preview 100%)
+                        : @linear-gradient(135deg, root.primary-preview 0%, transparent 40%, transparent 60%, root.secondary-preview 100%);
+                    opacity: clamp(root.glow-intensity * 0.35, 0.08, 0.45);
+                }
 
-                // Top spacer
-                Rectangle { height: 8px; }
+                Rectangle {
+                    x: clamp(root.glow-thickness * 0.25, 8.0, 24.0) * 1px;
+                    y: clamp(root.glow-thickness * 0.25, 8.0, 24.0) * 1px;
+                    width: parent.width - self.x * 2;
+                    height: parent.height - self.y * 2;
+                    background: #09090b;
+                    border-radius: 12px;
+                    opacity: 0.94;
+                }
 
-                // Center Album Art & Track Info
                 VerticalLayout {
-                    alignment: center;
-                    spacing: 14px;
+                    alignment: space-between;
+                    padding: 28px;
 
-                    Rectangle {
-                        width: 210px;
-                        height: 210px;
-                        border-radius: 18px;
-                        background: #18181b;
-                        border-width: 1px;
-                        border-color: #27272a;
-                        clip: true;
+                    Rectangle { height: 8px; }
 
-                        if root.has-album-art : Image {
-                            width: 100%;
-                            height: 100%;
-                            source: root.album-art;
-                            image-fit: cover;
-                        }
-
-                        if !root.has-album-art : Text {
-                            text: "♪";
-                            font-size: 54px;
-                            color: #3f3f46;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-
+                    // Center Media Display (album art when available, clean text otherwise — no placeholder logo)
                     VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: root.track-title;
-                            color: #f4f4f5;
-                            font-size: 16px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: root.track-artist;
-                            color: #a1a1aa;
-                            font-size: 13px;
-                            horizontal-alignment: center;
-                        }
-                    }
-
-                    // Playback Status Indicator
-                    HorizontalLayout {
                         alignment: center;
-                        spacing: 16px;
-                        Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 18px;
-                            background: #18181b;
+                        spacing: 14px;
+
+                        if root.has-album-art : Rectangle {
+                            width: 210px;
+                            height: 210px;
+                            border-radius: 16px;
+                            background: #121214;
                             border-width: 1px;
                             border-color: #27272a;
+                            clip: true;
+
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.album-art;
+                                image-fit: cover;
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
                             Text {
-                                text: root.is-playing ? "❚❚" : "▶";
+                                text: root.track-title;
                                 color: #f4f4f5;
-                                font-size: 12px;
+                                font-size: 16px;
+                                font-weight: 700;
                                 horizontal-alignment: center;
-                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.track-artist;
+                                color: #a1a1aa;
+                                font-size: 13px;
+                                horizontal-alignment: center;
                             }
                         }
                     }
-                }
 
-                // Bottom Lumn Dock Pill (Settings toggle only, no Lyrics)
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        height: 40px;
-                        border-radius: 20px;
-                        background: #18181b;
-                        border-width: 1px;
-                        border-color: #27272a;
+                    // Bottom Dock Pill (Settings toggle only)
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 36px;
+                            border-radius: 18px;
+                            background: #121214;
+                            border-width: 1px;
+                            border-color: #27272a;
 
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            alignment: center;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                alignment: center;
 
-                            Rectangle {
-                                width: 88px;
-                                height: 28px;
-                                border-radius: 14px;
-                                background: root.settings-visible ? #27272a : transparent;
-                                Text {
-                                    text: "⚙ Settings";
-                                    color: #f4f4f5;
-                                    font-size: 12px;
-                                    font-weight: 600;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        root.settings-visible = !root.settings-visible;
+                                Rectangle {
+                                    width: 84px;
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    background: root.settings-visible ? #27272a : transparent;
+                                    Text {
+                                        text: "Settings";
+                                        color: #f4f4f5;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            root.settings-visible = !root.settings-visible;
+                                        }
                                     }
                                 }
                             }
@@ -281,13 +325,13 @@ export component SettingsWindow inherits Window {
             }
         }
 
-        // Right Panel: Lumn Popover Settings
+        // Right Panel: Linux Desktop Settings
         if root.settings-visible : Rectangle {
-            width: 320px;
-            background: #161618;
+            width: 340px;
+            background: #121214;
             border-radius: 16px;
             border-width: 1px;
-            border-color: #2a2a2e;
+            border-color: #27272a;
 
             ScrollView {
                 VerticalLayout {
@@ -306,45 +350,117 @@ export component SettingsWindow inherits Window {
                     HorizontalLayout {
                         alignment: space-between;
                         Text { text: "Gradient"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        ComboBox {
-                            width: 135px;
-                            model: ["1 Color", "2 Colors"];
-                            current-index <=> root.gradient-index;
-                            selected(val) => {
-                                root.gradient-changed(root.gradient-index);
-                                root.config-changed();
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ChoicePill {
+                                width: 68px;
+                                text: "1 Color";
+                                active: root.gradient-index == 0;
+                                clicked => {
+                                    root.gradient-index = 0;
+                                    root.gradient-changed(0);
+                                    root.config-changed();
+                                }
+                            }
+                            ChoicePill {
+                                width: 68px;
+                                text: "2 Colors";
+                                active: root.gradient-index == 1;
+                                clicked => {
+                                    root.gradient-index = 1;
+                                    root.gradient-changed(1);
+                                    root.config-changed();
+                                }
                             }
                         }
                     }
 
-                    // Animation
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text { text: "Animation"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        ComboBox {
-                            width: 135px;
-                            model: ["Default", "Music Sync", "Idle", "No Animation"];
-                            current-index <=> root.animation-index;
-                            selected(val) => {
-                                root.animation-changed(root.animation-index);
-                                root.config-changed();
+                    // Animation Mode
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text { text: "Animation"; color: #e4e4e7; font-size: 12px; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ChoicePill {
+                                text: "Orbit";
+                                active: root.animation-index == 0;
+                                clicked => {
+                                    root.animation-index = 0;
+                                    root.animation-changed(0);
+                                    root.config-changed();
+                                }
+                            }
+                            ChoicePill {
+                                text: "Beat Pulse";
+                                active: root.animation-index == 1;
+                                clicked => {
+                                    root.animation-index = 1;
+                                    root.animation-changed(1);
+                                    root.config-changed();
+                                }
+                            }
+                            ChoicePill {
+                                text: "Fluid Wave";
+                                active: root.animation-index == 2;
+                                clicked => {
+                                    root.animation-index = 2;
+                                    root.animation-changed(2);
+                                    root.config-changed();
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ChoicePill {
+                                text: "Breathe";
+                                active: root.animation-index == 3;
+                                clicked => {
+                                    root.animation-index = 3;
+                                    root.animation-changed(3);
+                                    root.config-changed();
+                                }
+                            }
+                            ChoicePill {
+                                text: "Steady";
+                                active: root.animation-index == 4;
+                                clicked => {
+                                    root.animation-index = 4;
+                                    root.animation-changed(4);
+                                    root.config-changed();
+                                }
                             }
                         }
                     }
 
-                    // Notch compatibility
+                    // Perimeter Beam Toggle
                     HorizontalLayout {
                         alignment: space-between;
-                        Text { text: "Notch compatibility"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        LumnSwitch {
-                            checked <=> root.notch-compatibility;
+                        Text { text: "Perimeter beam"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
+                        VibeSwitch {
+                            checked <=> root.tracer-enabled;
                             toggled => { root.config-changed(); }
                         }
                     }
 
                     Rectangle { height: 1px; background: #27272a; }
 
-                    // Thickness
+                    // Beam Thickness
+                    VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "Beam thickness"; color: #e4e4e7; font-size: 12px; }
+                            Text { text: (Math.round(root.tracer-width * 10) / 10) + "px"; color: #a1a1aa; font-size: 11px; }
+                        }
+                        Slider {
+                            minimum: 1.5;
+                            maximum: 12.0;
+                            value <=> root.tracer-width;
+                            changed => { root.config-changed(); }
+                        }
+                    }
+
+                    // Aura Thickness
                     VerticalLayout {
                         spacing: 4px;
                         HorizontalLayout {
@@ -378,13 +494,26 @@ export component SettingsWindow inherits Window {
 
                     Rectangle { height: 1px; background: #27272a; }
 
-                    // Override album color
+                    // Override album color + White preset
                     HorizontalLayout {
                         alignment: space-between;
                         Text { text: "Override album color"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        LumnSwitch {
-                            checked <=> root.override-album-color;
-                            toggled => { root.config-changed(); }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ChoicePill {
+                                width: 52px;
+                                text: "White";
+                                active: root.override-album-color && root.primary-preview == #ffffff;
+                                clicked => {
+                                    root.override-album-color = true;
+                                    root.set-monochrome-white();
+                                    root.config-changed();
+                                }
+                            }
+                            VibeSwitch {
+                                checked <=> root.override-album-color;
+                                toggled => { root.config-changed(); }
+                            }
                         }
                     }
 
@@ -425,22 +554,18 @@ export component SettingsWindow inherits Window {
 
                     Rectangle { height: 1px; background: #27272a; }
 
-                    // Display
+                    // Display (Linux Wayland)
                     HorizontalLayout {
                         alignment: space-between;
                         Text { text: "Display"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        ComboBox {
-                            width: 155px;
-                            model: ["Primary Display"];
-                            current-index: 0;
-                        }
+                        Text { text: "Wayland Overlay"; color: #a1a1aa; font-size: 11px; vertical-alignment: center; }
                     }
 
                     // Keep screen awake
                     HorizontalLayout {
                         alignment: space-between;
                         Text { text: "Keep screen awake"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        LumnSwitch {
+                        VibeSwitch {
                             checked <=> root.keep-screen-awake;
                             toggled => { root.config-changed(); }
                         }
@@ -478,7 +603,7 @@ export component SettingsWindow inherits Window {
                     HorizontalLayout {
                         alignment: space-between;
                         Text { text: "Check automatically"; color: #e4e4e7; font-size: 12px; vertical-alignment: center; }
-                        LumnSwitch {
+                        VibeSwitch {
                             checked <=> root.check-updates-auto;
                             toggled => { root.config-changed(); }
                         }
