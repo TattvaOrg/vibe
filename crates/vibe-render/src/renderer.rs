@@ -65,9 +65,8 @@ impl OverlayRenderer {
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
             gl.bind_vertex_array(None);
 
-            // Enable alpha blending for transparent overlay
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            // Output premultiplied alpha directly to the Wayland transparent surface
+            gl.disable(glow::BLEND);
 
             Ok(Self {
                 gl,

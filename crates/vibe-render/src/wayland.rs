@@ -341,6 +341,8 @@ impl WaylandOverlay {
             )
             .map_err(|e| anyhow::anyhow!("Failed to make EGL context current: {:?}", e))?;
 
+        let _ = egl_instance.swap_interval(egl_display, 0);
+
         let gl = unsafe {
             let instance_clone = egl_instance.clone();
             glow::Context::from_loader_function(move |s| {
@@ -375,6 +377,7 @@ impl WaylandOverlay {
         let mut new_dims = None;
         if let (Some(queue), Some(state)) = (&mut self.event_queue, &mut self.wayland_state) {
             let _ = queue.dispatch_pending(state);
+            let _ = queue.flush();
             if state.width != self.width || state.height != self.height {
                 new_dims = Some((state.width, state.height));
             }

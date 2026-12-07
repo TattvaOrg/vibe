@@ -57,7 +57,31 @@ async fn main() -> Result<()> {
                 let _ = watcher.run().await;
             });
 
-            vibe_ui::run_settings_window(state)?;
+            // If no standalone daemon is running, run a live Wayland overlay alongside settings
+            let _overlay_lock = std::net::TcpListener::bind("127.0.0.1:49812").ok();
+            let overlay_thread = if _overlay_lock.is_some() {
+                let state_for_overlay = state.clone();
+                Some(std::thread::spawn(move || {
+                    if let Ok(mut overlay) = vibe_render::WaylandOverlay::new(1920, 1080) {
+                        while state_for_overlay.is_running() {
+                            let cfg = state_for_overlay.config();
+                            let audio = state_for_overlay.audio();
+                            let palette = state_for_overlay.palette();
+                            overlay.render_frame(&cfg, &audio, &palette);
+                            std::thread::sleep(Duration::from_millis(16));
+                        }
+                    }
+                }))
+            } else {
+                None
+            };
+
+            let res = vibe_ui::run_settings_window(state.clone());
+            state.request_shutdown();
+            if let Some(handle) = overlay_thread {
+                let _ = handle.join();
+            }
+            res?;
         }
         Commands::Toggle => {
             let mut cfg = VibConfig::load().unwrap_or_default();
@@ -100,6 +124,7 @@ async fn main() -> Result<()> {
 
 async fn run_daemon(state: AppState) -> Result<()> {
     log::info!("Starting vibe daemon (Wayland overlay + audio loopback + MPRIS)...");
+    let _daemon_lock = std::net::TcpListener::bind("127.0.0.1:49812").ok();
 
     // 1. Hot-reload configuration file changes on save
     let state_for_watcher = state.clone();
