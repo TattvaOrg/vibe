@@ -2,10 +2,21 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
       - 'vibe-v*'
+  release:
+    types:
+      - published
+      - created
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to update rolling-main)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -18,6 +29,32 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Determine release target
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=rolling-main" >> "$GITHUB_OUTPUT"
+            echo "rolling=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update rolling-main tag
+        if: steps.target.outputs.rolling == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f rolling-main "${{ github.sha }}"
+          git push -f origin rolling-main
 
       - name: Install system dependencies
         run: |
@@ -52,7 +89,7 @@ jobs:
           strip dist/vibe-x86_64-unknown-linux-gnu
 
           # Create distribution tarball
-          tar -czvf dist/vibe-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz \
+          tar -czvf "dist/vibe-${{ steps.target.outputs.tag }}-x86_64-unknown-linux-gnu.tar.gz" \
             -C dist vibe \
             -C ../ README.md LICENSE install.sh
 
@@ -61,9 +98,27 @@ jobs:
           sha256sum vibe vibe-x86_64-unknown-linux-gnu *.tar.gz > SHA256SUMS.txt
           cd ..
 
-      - name: Upload binaries to GitHub Release
+      - name: Upload binaries to rolling-main release
+        if: steps.target.outputs.rolling == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: rolling-main
+          name: Rolling Main Build
+          body: "Automated rolling build from the `main` branch (commit `${{ github.sha }}`)."
+          files: |
+            dist/vibe
+            dist/vibe-x86_64-unknown-linux-gnu
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          draft: false
+          prerelease: true
+          make_latest: false
+
+      - name: Upload binaries to GitHub Release
+        if: steps.target.outputs.rolling == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.target.outputs.tag }}
           files: |
             dist/vibe
             dist/vibe-x86_64-unknown-linux-gnu
@@ -72,3 +127,4 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+          make_latest: true

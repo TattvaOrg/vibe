@@ -3,9 +3,28 @@ set -e
 
 REPO="TattvaOrg/vibe"
 DEFAULT_VERSION="v0.0.4"
+ROLLING_TAG="rolling-main"
 INSTALL_DIR="${HOME}/.local/bin"
 DESKTOP_DIR="${HOME}/.local/share/applications"
 ICON_DIR="${HOME}/.local/share/icons/hicolor/scalable/apps"
+CHANNEL="${VIBE_CHANNEL:-}"
+
+for arg in "$@"; do
+    case "$arg" in
+        --latest)
+            CHANNEL="latest"
+            ;;
+        --main|--rolling)
+            CHANNEL="main"
+            ;;
+        -h|--help)
+            echo "Usage: install.sh [--latest | --main]"
+            echo "  --latest   Install the latest stable release"
+            echo "  --main     Install the rolling main branch build"
+            exit 0
+            ;;
+    esac
+done
 
 echo "=========================================="
 echo " vibe - Ambient Lighting Suite for Linux  "
@@ -33,14 +52,51 @@ case "$ARCH" in
         ;;
 esac
 
-# Resolve release version (latest from GitHub API or fallback to default)
-if command -v curl >/dev/null 2>&1; then
-    LATEST_TAG=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-elif command -v wget >/dev/null 2>&1; then
-    LATEST_TAG=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+# Ask whether to install latest release or rolling main branch
+if [ -z "$CHANNEL" ]; then
+    echo ""
+    echo "Select build channel to install:"
+    echo "  1) Latest stable release (recommended)"
+    echo "  2) Main branch (rolling build)"
+    if [ -r /dev/tty ]; then
+        printf "Enter choice [1-2] (default: 1): " >/dev/tty
+        read -r CHOICE </dev/tty || CHOICE="1"
+    elif [ -t 0 ]; then
+        printf "Enter choice [1-2] (default: 1): "
+        read -r CHOICE || CHOICE="1"
+    else
+        echo "Non-interactive shell detected; defaulting to latest stable release."
+        CHOICE="1"
+    fi
+
+    case "$CHOICE" in
+        2|main|rolling)
+            CHANNEL="main"
+            ;;
+        1|latest|"")
+            CHANNEL="latest"
+            ;;
+        *)
+            echo "Invalid choice: $CHOICE"
+            exit 1
+            ;;
+    esac
 fi
 
-VERSION="${LATEST_TAG:-$DEFAULT_VERSION}"
+if [ "$CHANNEL" = "main" ]; then
+    VERSION="$ROLLING_TAG"
+    echo "Selected channel: main branch (${VERSION})"
+else
+    # Resolve release version (latest from GitHub API or fallback to default)
+    if command -v curl >/dev/null 2>&1; then
+        LATEST_TAG=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+    elif command -v wget >/dev/null 2>&1; then
+        LATEST_TAG=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+    fi
+
+    VERSION="${LATEST_TAG:-$DEFAULT_VERSION}"
+    echo "Selected channel: latest stable release (${VERSION})"
+fi
 
 # Create target directories
 mkdir -p "$INSTALL_DIR"
