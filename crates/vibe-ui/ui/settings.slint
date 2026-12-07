@@ -25,33 +25,6 @@ component ChoicePill inherits Rectangle {
     }
 }
 
-component ColorChip inherits Rectangle {
-    in property <color> chip-color;
-    in property <bool> active;
-    in property <string> label: "";
-    callback clicked();
-
-    width: 30px;
-    height: 30px;
-    border-radius: 15px;
-    background: root.chip-color;
-    border-width: root.active ? 3px : 1px;
-    border-color: root.active ? #ffffff : #3f3f46;
-
-    TouchArea {
-        clicked => { root.clicked(); }
-    }
-
-    Text {
-        text: root.label;
-        font-size: 11px;
-        font-weight: 700;
-        color: #ffffff;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
 export component SettingsWindow inherits Window {
     title: "vibe — Ambient Lighting";
     preferred-width: 660px;
@@ -68,8 +41,6 @@ export component SettingsWindow inherits Window {
     in-out property <float> tracer-width: 6.0;
     in-out property <float> tracer-glow: 0.7;
     in-out property <int> tracer-direction: 0; // 0=Clockwise, 1=CounterClockwise
-    in-out property <int> tracer-style: 0; // 0=AuroraWave, 1=NeonGlow, 2=ElectricPulse
-    in-out property <int> active-color-idx: 0; // 0=AlbumArt, 1..6=Presets
 
     in-out property <bool> tracer-pause-enabled: false;
     in-out property <float> tracer-run-length: 1.0;
@@ -82,18 +53,8 @@ export component SettingsWindow inherits Window {
     in-out property <string> track-title: "No track playing";
     in-out property <string> track-artist: "Offline";
 
-    private property <color> active-accent-color:
-        root.active-color-idx == 1 ? #00f5a0 :
-        root.active-color-idx == 2 ? #00d4ff :
-        root.active-color-idx == 3 ? #a855f7 :
-        root.active-color-idx == 4 ? #3b82f6 :
-        root.active-color-idx == 5 ? #ff5252 :
-        root.active-color-idx == 6 ? #ffffff : #6366f1;
-
     callback config-changed();
     callback direction-changed(int);
-    callback style-changed(int);
-    callback color-selected(int);
     callback close-window();
 
     ScrollView {
@@ -120,14 +81,14 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // Live Preview Box (Display Squircle Simulation)
+            // Live Preview Box (Gemini Border Beam Simulation)
             Rectangle {
                 height: 130px;
                 background: #27272a;
                 border-radius: 12px;
                 clip: true;
 
-                // Animated Border Beam Layer (visible while loading, fades out cleanly)
+                // Animated Gemini Border Beam Layer (fades out cleanly when loaded)
                 Rectangle {
                     width: parent.width;
                     height: parent.height;
@@ -149,14 +110,14 @@ export component SettingsWindow inherits Window {
                         perim-d < 2.0 * perim-w + perim-h ? perim-h :
                         perim-h - (perim-d - 2.0 * perim-w - perim-h);
 
-                    // Soft outer glow halo along the border
+                    // Soft Gemini indigo/cyan outer halo
                     Rectangle {
-                        width: 200px;
-                        height: 200px;
-                        x: parent.beam-x - 100px;
-                        y: parent.beam-y - 100px;
-                        background: @radial-gradient(circle, root.active-accent-color 0%, transparent 70%);
-                        opacity: 0.65;
+                        width: 220px;
+                        height: 220px;
+                        x: parent.beam-x - 110px;
+                        y: parent.beam-y - 110px;
+                        background: @radial-gradient(circle, #6366f1 0%, #38bdf8 40%, transparent 72%);
+                        opacity: 0.7;
                     }
 
                     // Crisp white-core beam head
@@ -165,11 +126,11 @@ export component SettingsWindow inherits Window {
                         height: 110px;
                         x: parent.beam-x - 55px;
                         y: parent.beam-y - 55px;
-                        background: @radial-gradient(circle, #ffffff 0%, root.active-accent-color 35%, transparent 70%);
+                        background: @radial-gradient(circle, #ffffff 0%, #38bdf8 35%, transparent 70%);
                     }
                 }
 
-                // Inner background mask leaving a crisp 1.5px border ring
+                // Inner background mask leaving a 1.5px glowing border ring
                 Rectangle {
                     x: 1.5px;
                     y: 1.5px;
@@ -183,8 +144,8 @@ export component SettingsWindow inherits Window {
                         width: 460px;
                         height: 96px;
                         border-radius: 20px;
-                        border-width: clamp(root.tracer-width * 0.4, 2.0, 8.0) * 1px;
-                        border-color: root.active-accent-color;
+                        border-width: clamp(root.tracer-width * 0.4, 1.5, 6.0) * 1px;
+                        border-color: #38bdf8;
                         background: transparent;
 
                         // Center Live Status
@@ -209,7 +170,7 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // Palette Swatches Card
+            // Gemini Border Beam Controls Card
             Rectangle {
                 background: #121214;
                 border-radius: 12px;
@@ -223,110 +184,7 @@ export component SettingsWindow inherits Window {
                     HorizontalLayout {
                         alignment: space-between;
                         Text {
-                            text: "Color Palette";
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: #f4f4f5;
-                        }
-                        Text {
-                            text: root.active-color-idx == 0 ? "Album Art Dynamic" :
-                                  root.active-color-idx == 1 ? "Arctic Emerald" :
-                                  root.active-color-idx == 2 ? "Cyan Plasma" :
-                                  root.active-color-idx == 3 ? "Cyber Violet" :
-                                  root.active-color-idx == 4 ? "Electric Blue" :
-                                  root.active-color-idx == 5 ? "Sunset Coral" : "Pure White";
-                            font-size: 12px;
-                            color: #a1a1aa;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 12px;
-                        alignment: start;
-
-                        ColorChip {
-                            chip-color: #6366f1;
-                            active: root.active-color-idx == 0;
-                            label: "A";
-                            clicked => {
-                                root.active-color-idx = 0;
-                                root.color-selected(0);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #00f5a0;
-                            active: root.active-color-idx == 1;
-                            clicked => {
-                                root.active-color-idx = 1;
-                                root.color-selected(1);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #00d4ff;
-                            active: root.active-color-idx == 2;
-                            clicked => {
-                                root.active-color-idx = 2;
-                                root.color-selected(2);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #a855f7;
-                            active: root.active-color-idx == 3;
-                            clicked => {
-                                root.active-color-idx = 3;
-                                root.color-selected(3);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #3b82f6;
-                            active: root.active-color-idx == 4;
-                            clicked => {
-                                root.active-color-idx = 4;
-                                root.color-selected(4);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #ff5252;
-                            active: root.active-color-idx == 5;
-                            clicked => {
-                                root.active-color-idx = 5;
-                                root.color-selected(5);
-                                root.config-changed();
-                            }
-                        }
-                        ColorChip {
-                            chip-color: #ffffff;
-                            active: root.active-color-idx == 6;
-                            clicked => {
-                                root.active-color-idx = 6;
-                                root.color-selected(6);
-                                root.config-changed();
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Moving Line & Tracer Controls Card
-            Rectangle {
-                background: #121214;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: #27272a;
-
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-
-                    HorizontalLayout {
-                        alignment: space-between;
-                        Text {
-                            text: "Moving Line & Tracer Controls";
+                            text: "Gemini Border Beam";
                             font-size: 14px;
                             font-weight: 600;
                             color: #f4f4f5;
@@ -334,39 +192,6 @@ export component SettingsWindow inherits Window {
                         Switch {
                             checked: root.tracer-enabled;
                             toggled => { root.tracer-enabled = self.checked; root.config-changed(); }
-                        }
-                    }
-
-                    // Texture / Style Selection
-                    Text { text: "Line Texture Effect"; color: #a1a1aa; font-size: 13px; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        ChoicePill {
-                            text: "Aurora Wave";
-                            active: root.tracer-style == 0;
-                            clicked => {
-                                root.tracer-style = 0;
-                                root.style-changed(0);
-                                root.config-changed();
-                            }
-                        }
-                        ChoicePill {
-                            text: "Neon Glow";
-                            active: root.tracer-style == 1;
-                            clicked => {
-                                root.tracer-style = 1;
-                                root.style-changed(1);
-                                root.config-changed();
-                            }
-                        }
-                        ChoicePill {
-                            text: "Electric Pulse";
-                            active: root.tracer-style == 2;
-                            clicked => {
-                                root.tracer-style = 2;
-                                root.style-changed(2);
-                                root.config-changed();
-                            }
                         }
                     }
 

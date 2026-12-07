@@ -19,11 +19,10 @@ uniform float u_tracer_tail;
 uniform float u_beat_energy;
 uniform int u_mode;
 
-// New uniforms for direction, width, glow, and style
+// Uniforms for direction, width, and glow
 uniform int u_tracer_direction; // 0 = Clockwise, 1 = CounterClockwise
 uniform float u_tracer_width;   // Moving line width (e.g. 1.0 - 24.0)
 uniform float u_tracer_glow;    // Line glow / bloom intensity (0.0 - 1.0)
-uniform int u_tracer_style;     // 0 = AuroraWave, 1 = NeonGlow, 2 = ElectricPulse
 
 #define PI 3.14159265359
 #define TWO_PI 6.28318530718
@@ -39,11 +38,6 @@ float angle_to_t(vec2 p) {
     float angle = atan(p.y, p.x);
     if (angle < 0.0) angle += TWO_PI;
     return angle / TWO_PI;
-}
-
-// Pseudo-random hash
-float hash(float n) {
-    return fract(sin(n) * 43758.5453123);
 }
 
 void main() {
@@ -115,64 +109,15 @@ void main() {
             float active_half_w = base_half_w * (1.0 + u_beat_energy * 0.45);
             float active_glow = max(u_tracer_glow, 0.05) * (1.0 + u_beat_energy * 0.6);
 
-            float tracer_brightness = 0.0;
-            vec3 tracer_color = vec3(1.0);
+            float core = smoothstep(active_half_w, 0.25, dist_from_edge) * 1.85;
+            float bloom = exp(-dist_from_edge / (active_half_w * 2.6 + 5.0)) * active_glow * 1.5;
 
-            if (u_tracer_style == 0) {
-                // Style 0: Aurora Wave (Instagram Reel fluid organic wave texture)
-                // Multi-frequency sinusoidal turbulence displacing the line contour
-                float t_scaled = t_param * 40.0;
-                float wave1 = sin(t_scaled + u_time * 4.0) * (active_half_w * 0.6);
-                float wave2 = sin(t_scaled * 2.2 - u_time * 6.5) * (active_half_w * 0.35);
-                float wave3 = cos(t_param * 20.0 + u_time * 2.5) * (active_half_w * 0.5);
-                float total_wave = (wave1 + wave2 + wave3) * (1.0 - tail_progress * 0.6);
-
-                float wave_dist = abs(dist_from_edge - total_wave);
-
-                // High-luminance crystalline filament core
-                float core = smoothstep(active_half_w, 0.4, wave_dist) * 1.5;
-
-                // Flowing multi-spectral aurora ribbons (cyan, emerald, violet, base)
-                float aurora_phase = sin(t_param * 16.0 + u_time * 3.0) * 0.5 + 0.5;
-                vec3 aurora_cyan = vec3(0.0, 0.98, 0.85);
-                vec3 aurora_emerald = vec3(0.1, 0.96, 0.42);
-                vec3 aurora_violet = vec3(0.72, 0.32, 0.98);
-                
-                vec3 ribbon_tint = mix(aurora_cyan, aurora_emerald, aurora_phase);
-                ribbon_tint = mix(ribbon_tint, aurora_violet, sin(u_time * 1.8 + t_param * 8.0) * 0.5 + 0.5);
-                ribbon_tint = mix(ribbon_tint, base_color, 0.35);
-
-                // Volumetric aurora plume bloom
-                float bloom_spread = active_half_w * 2.4 + 4.0;
-                float shimmer = 0.88 + 0.12 * sin(t_param * 90.0 + u_time * 15.0);
-                float plume = exp(-wave_dist / bloom_spread) * active_glow * 1.6 * shimmer;
-
-                tracer_brightness = (core + plume) * tail_falloff;
-                tracer_color = mix(ribbon_tint, vec3(1.0), core * 0.7);
-
-            } else if (u_tracer_style == 1) {
-                // Style 1: Neon Glow (Razor-sharp core + deep soft bloom)
-                float core = smoothstep(active_half_w, 0.3, dist_from_edge) * 1.8;
-                float bloom = exp(-dist_from_edge / (active_half_w * 2.8 + 6.0)) * active_glow * 1.7;
-
-                tracer_brightness = (core + bloom) * tail_falloff;
-                vec3 neon_tint = mix(u_primary_color, vec3(0.3, 0.8, 1.0), 0.5);
-                tracer_color = mix(neon_tint, vec3(1.0), core * 0.8);
-
-            } else {
-                // Style 2: Electric Pulse (Energetic plasma micro-arcs)
-                float noise_val = hash(floor(t_param * 90.0 + u_time * 24.0));
-                float arc_offset = (noise_val - 0.5) * (active_half_w * 0.9);
-                float arc_dist = abs(dist_from_edge - arc_offset);
-
-                float core = smoothstep(active_half_w * 0.7, 0.2, arc_dist) * 1.6;
-                float spark = (noise_val > 0.7) ? 1.4 : 0.8;
-                float bloom = exp(-arc_dist / (active_half_w * 1.6 + 3.0)) * active_glow * 1.3;
-
-                tracer_brightness = (core * spark + bloom) * tail_falloff;
-                vec3 electric_tint = vec3(0.4, 0.7, 1.0);
-                tracer_color = mix(electric_tint, vec3(1.0), core * 0.85);
-            }
+            // Gemini border beam gradient: white head -> cyan -> indigo/violet tail
+            vec3 gemini_cyan = vec3(0.22, 0.78, 1.0);
+            vec3 gemini_indigo = vec3(0.45, 0.40, 0.98);
+            vec3 beam_tint = mix(gemini_cyan, gemini_indigo, smoothstep(0.0, 0.85, tail_progress));
+            vec3 tracer_color = mix(beam_tint, vec3(1.0), clamp(core * 0.65 * (1.0 - tail_progress * 0.5), 0.0, 1.0));
+            float tracer_brightness = (core + bloom) * tail_falloff;
 
             final_rgb += tracer_color * tracer_brightness;
             final_alpha = max(final_alpha, clamp(tracer_brightness * 0.95, 0.0, 1.0));

@@ -3,7 +3,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glow::HasContext;
 use vibe_core::config::VibConfig;
-use vibe_core::types::{AnimationMode, AudioState, Palette, TracerDirection, TracerStyle};
+use vibe_core::types::{AnimationMode, AudioState, Palette, TracerDirection};
 
 use crate::shader::{compile_shader, link_program, FRAGMENT_SHADER_SRC, VERTEX_SHADER_SRC};
 
@@ -209,13 +209,6 @@ impl OverlayRenderer {
             let effective_glow = (config.tracer_glow + pause_glow_boost).clamp(0.0, 1.5);
             self.set_uniform_1f("u_tracer_width", effective_width);
             self.set_uniform_1f("u_tracer_glow", effective_glow);
-
-            let style_val = match config.tracer_style {
-                TracerStyle::AuroraWave => 0,
-                TracerStyle::NeonGlow => 1,
-                TracerStyle::ElectricPulse => 2,
-            };
-            self.set_uniform_1i("u_tracer_style", style_val);
 
             let mode_val = match config.animation_mode {
                 AnimationMode::OrbitTracer => 0,

@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 
-use crate::types::{AnimationMode, BeatSensitivity, ColorSource, TracerDirection, TracerStyle};
+use crate::types::{AnimationMode, BeatSensitivity, TracerDirection};
 
 /// Top-level configuration persisted in `~/.config/vibe/config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,14 +48,6 @@ pub struct VibConfig {
     #[serde(default = "default_tracer_glow")]
     pub tracer_glow: f32,
 
-    /// Visual texture / style of the tracer line (AuroraWave, NeonGlow, ElectricPulse).
-    #[serde(default = "default_tracer_style")]
-    pub tracer_style: TracerStyle,
-
-    /// Selected circular preset color index (0 = Album Art, 1 = Emerald, etc.).
-    #[serde(default = "default_preset_color_index")]
-    pub preset_color_index: u32,
-
     /// Whether periodic pause and move mode is enabled.
     #[serde(default = "default_tracer_pause_enabled")]
     pub tracer_pause_enabled: bool,
@@ -83,10 +75,6 @@ pub struct VibConfig {
     /// Active animation style.
     #[serde(default)]
     pub animation_mode: AnimationMode,
-
-    /// Source for the colour palette.
-    #[serde(default)]
-    pub color_source: ColorSource,
 
     /// Primary glow colour (linear RGB).
     #[serde(default = "default_primary_color")]
@@ -128,19 +116,17 @@ fn default_glow_diffusion() -> f32 { 0.5 }
 fn default_glow_intensity() -> f32 { 0.7 }
 fn default_tracer_enabled() -> bool { true }
 fn default_tracer_speed() -> f32 { 1.0 }
-fn default_tracer_tail_length() -> f32 { 0.4 }
+fn default_tracer_tail_length() -> f32 { 0.45 }
 fn default_tracer_direction() -> TracerDirection { TracerDirection::Clockwise }
-fn default_tracer_width() -> f32 { 6.0 }
+fn default_tracer_width() -> f32 { 3.0 }
 fn default_tracer_glow() -> f32 { 0.7 }
-fn default_tracer_style() -> TracerStyle { TracerStyle::AuroraWave }
-fn default_preset_color_index() -> u32 { 0 }
 fn default_tracer_pause_enabled() -> bool { false }
 fn default_tracer_run_length() -> f32 { 1.0 }
 fn default_tracer_pause_duration_ms() -> u32 { 2500 }
 fn default_tracer_pause_charge_up() -> bool { true }
 fn default_tracer_pause_beat_breakout() -> bool { true }
-fn default_primary_color() -> [f32; 3] { [0.4, 0.2, 0.8] }
-fn default_secondary_color() -> [f32; 3] { [0.2, 0.6, 0.9] }
+fn default_primary_color() -> [f32; 3] { [0.22, 0.74, 0.97] }
+fn default_secondary_color() -> [f32; 3] { [0.39, 0.40, 0.95] }
 fn default_color_weight() -> f32 { 0.6 }
 fn default_corner_radius() -> f32 { 32.0 }
 fn default_screen_inset() -> f32 { 4.0 }
@@ -160,8 +146,6 @@ impl Default for VibConfig {
             tracer_direction: default_tracer_direction(),
             tracer_width: default_tracer_width(),
             tracer_glow: default_tracer_glow(),
-            tracer_style: default_tracer_style(),
-            preset_color_index: default_preset_color_index(),
             tracer_pause_enabled: default_tracer_pause_enabled(),
             tracer_run_length: default_tracer_run_length(),
             tracer_pause_duration_ms: default_tracer_pause_duration_ms(),
@@ -169,7 +153,6 @@ impl Default for VibConfig {
             tracer_pause_beat_breakout: default_tracer_pause_beat_breakout(),
             beat_sensitivity: BeatSensitivity::default(),
             animation_mode: AnimationMode::default(),
-            color_source: ColorSource::default(),
             primary_color: default_primary_color(),
             secondary_color: default_secondary_color(),
             color_weight: default_color_weight(),
