@@ -64,9 +64,9 @@ impl AudioCapture {
         running: &Arc<AtomicBool>,
         callback: Arc<dyn Fn(AudioState) + Send + Sync>,
     ) -> Result<()> {
-        let mainloop = pw::main_loop::MainLoop::new(None)
+        let mainloop = pw::main_loop::MainLoopRc::new(None)
             .map_err(|e| anyhow::anyhow!("Failed to create PipeWire MainLoop: {:?}", e))?;
-        let context = pw::context::Context::new(&mainloop)
+        let context = pw::context::ContextBox::new(&mainloop.loop_(), None)
             .map_err(|e| anyhow::anyhow!("Failed to create PipeWire Context: {:?}", e))?;
         let core = context
             .connect(None)
@@ -79,7 +79,7 @@ impl AudioCapture {
             *pw::keys::STREAM_CAPTURE_SINK => "true",
         };
 
-        let stream = pw::stream::Stream::new(&core, "vibe-audio-monitor", props)
+        let stream = pw::stream::StreamBox::new(&core, "vibe-audio-monitor", props)
             .map_err(|e| anyhow::anyhow!("Failed to create PipeWire Stream: {:?}", e))?;
 
         let user_data = StreamUserData {
