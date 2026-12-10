@@ -8,44 +8,25 @@ on:
     branches:
       - main
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  build-and-test:
-    name: Check, Test & Build Release
+  typecheck-and-test:
+    name: Typecheck & Unit Tests
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config \
-            libasound2-dev \
-            libpipewire-0.3-dev \
-            libspa-0.2-dev \
-            libwayland-dev \
-            libegl1-mesa-dev \
-            libgl1-mesa-dev \
-            libxkbcommon-dev \
-            libfontconfig1-dev \
-            libx11-dev
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install devDependencies
+        run: npm install
 
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
-
-      - name: Check workspace
-        run: cargo check --workspace
+      - name: Typecheck TypeScript & TSX
+        run: npm run typecheck
 
       - name: Run unit tests
-        run: cargo test --workspace
-
-      - name: Build release binary
-        run: cargo build --release
+        run: npm test

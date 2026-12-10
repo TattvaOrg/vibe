@@ -1,85 +1,52 @@
-# vibe
+# Lumn for Linux (AGS v2 + Astal + GTK4 CSS)
 
-Ambient aura and liquid-glass now-playing suite for Linux.
-Directly inspired by Lumn for macOS (trylumn.xyz).
+Ambient screen-edge rim lighting for Wayland, synced to music playback and album artwork.
 
----
+## Features
 
-## Direct Binary Installation
+- **Gaussian Edge Spill (GTK4 CSS):** Layered `inset` box-shadows and corner radial gradients create a soft, creamy ambient glow that hugs rounded corners with zero hard lines or OpenGL shader overhead.
+- **Dynamic Album Art Palette (`AstalMpris` + `GdkPixbuf`):** Extracts the two most vibrant dominant colors from playing media (filtering out muddy grays, blacks, and whites) and cross-fades smoothly over `500ms`.
+- **Audio-Reactive Beat Sync (`AstalCava` + PipeWire):** Reads low-frequency bass bars (20–150 Hz) at 60 FPS with fast attack and smooth exponential decay.
+- **Zero-Intrusion Click-Through Overlay:** Fullscreen `Astal.Layer.OVERLAY` window with `Astal.Exclusivity.IGNORE` and an empty `Cairo.Region` input mask so all clicks, scrolls, and keybinds pass straight through.
+- **Idle Zero-CPU Fade-Out:** Smoothly fades to `0%` opacity and stops polling when playback pauses or goes silent.
+- **System Tray & Settings Popover:** Tune Music Sync vs. Static mode, custom hex colors, rim thickness, glow spread, corner radius, and target monitor (`all` or specific connector), persisted to `~/.config/ags/lumn/config.json`.
 
-Install the pre-built Linux binary directly with a single command (no compiler or package manager required):
+## System Dependencies
 
+### Arch Linux (AUR / Extra)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TattvaOrg/vibe/main/install.sh | sh
+sudo pacman -S cava gtk4-layer-shell
+yay -S aylurs-gtk-shell libastal-mpris libastal-cava libastal-tray
 ```
 
-This installs:
-- Executable binary to `~/.local/bin/vibe`
-- Desktop entry to `~/.local/share/applications/vibe.desktop`
-- Application icon to `~/.local/share/icons/hicolor/scalable/apps/vibe.svg`
-
----
-
-## Quick Start
-
+### Fedora (COPR `solopasha/hyprland` or `astal`)
 ```bash
-# Start background ambient lighting overlay
-vibe daemon
-
-# Open the rich matte-black settings window
-vibe settings
-
-# Toggle ambient glow and tracer line on or off via keybinding
-vibe toggle
-
-# Cycle through animation modes (Orbit, Beat Pulse, Fluid Wave, Breathe, Steady)
-vibe next-mode
+sudo dnf install cava gtk4-layer-shell aylurs-gtk-shell libastal-mpris libastal-cava libastal-tray
 ```
 
----
+### Ubuntu / Debian
+Install `cava` and `libgtk4-layer-shell0` from `apt`, and install `ags` + `libastal` (`astal-io`, `astal-gtk4`, `astal-mpris`, `astal-cava`, `astal-tray`) from the official Astal/AGS releases.
 
-## Overview
+## Installation & Usage
 
-vibe transforms Linux displays with a fluid ambient aura that dynamically synchronizes with active music playback.
+```bash
+./install.sh
+ags run ~/.config/ags/lumn
+```
 
-- Perimeter Tracer Beam: A luminous white light line racing and orbiting around the screen's curved contours, accelerating dynamically with music tempo and beat bursts.
-- Audio Reactive: Ambient aura pulses and breathes to the rhythm and bass transients of music via low-latency PipeWire loopback audio.
-- Dynamic Color Palette: Extracts dominant and secondary accent palettes from album artwork across Spotify, Apple Music, Cider, Web browsers, and MPRIS-compatible players.
-- Frosted Liquid-Glass Card: Interactive floating player with playback controls, dynamic progress, and clean specular highlights.
-- Lockscreen Integration: Ambient aura and media banner integrated into Wayland lockscreens via the ext-session-lock-v1 protocol.
-- Wayland-Native: Native wlr-layer-shell overlay support with click-through input transparency for Niri, Hyprland, Sway, KDE Plasma 6, and COSMIC.
-- Ultra-Low Resource Usage: Written in Rust with hardware-accelerated OpenGL/GLSL shaders, targeting under 1 percent CPU and under 15 MB RAM at 60 to 144+ FPS.
-- Matte Black Minimalist Design: Zero emojis, disciplined rectangular layouts, clean vector SVGs, and rich obsidian dark themes (#09090b, #121214, #27272a).
+Toggle the floating settings popover or switch modes via IPC:
+```bash
+ags request -i lumn toggle-settings
+ags request -i lumn toggle-mode
+```
 
----
+## Project Structure
 
-## Logo and Identity
-
-- Vector Logo: `assets/icons/logo.svg` (Minimalist monochrome squircle with curved ambient edge glow).
-- System Tray Glyph: `assets/icons/tray-icon.svg` (High-contrast 24x24 vector outline).
-
----
-
-## Specifications and Architecture
-
-For complete technical specifications, architectural diagrams, performance budgets, and the implementation roadmap, consult [prd.md](prd.md).
-
----
-
-## Tech Stack
-
-- Language: Rust (Edition 2024)
-- Settings & Widget UI: Slint native declarative framework (zero Node.js / WebKit, <15MB RAM)
-- Display Protocols: Wayland wlr-layer-shell, ext-session-lock-v1
-- Shaders: Universal GLSL shaders via glow (OpenGL 3.3 Core / OpenGL ES 3.0)
-- Audio Capture: PipeWire native sink-monitor loopback
-- Audio Analysis: Real-time FFT and transient onset energy detection
-- Media Metadata: MPRIS2 D-Bus client via zbus
-- Color Quantization: Fast k-means color extraction via palette and color-thief
-- System Tray: StatusNotifierItem via ksni
-
----
-
-## License
-
-GPL-3.0 License. See [LICENSE](LICENSE) for details.
+- `app.ts` — Multi-monitor overlay orchestration, reactive state bridge, and IPC request handler
+- `widget/RimGlow.tsx` — Click-through fullscreen Wayland layer-shell overlay
+- `widget/SettingsWindow.tsx` — Matte-dark floating settings popover
+- `services/AudioSync.ts` & `services/AudioEnvelope.ts` — `AstalCava` PipeWire bass envelope tracker
+- `services/AlbumColors.ts` & `services/ColorMath.ts` — `AstalMpris` listener + `GdkPixbuf` vibrant color extractor
+- `services/CssBridge.ts` — Dynamic `Gtk.CssProvider` for layered inset glow styles
+- `services/Config.ts` — `~/.config/ags/lumn/config.json` persistence & hot-reload
+- `style.scss` / `style.css` — GTK4 theme and glow transition styles
