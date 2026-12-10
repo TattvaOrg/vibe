@@ -36,7 +36,9 @@ pub fn configure_overlay_layer(window: &WebviewWindow, monitor_index: Option<usi
     };
 
     gtk_win.set_app_paintable(true);
-    if let Some(visual) = gtk_win.screen().and_then(|s| s.rgba_visual()) {
+    if let Some(visual) =
+        gtk::prelude::GtkWindowExt::screen(&gtk_win).and_then(|s| s.rgba_visual())
+    {
         gtk_win.set_visual(Some(&visual));
     }
 
