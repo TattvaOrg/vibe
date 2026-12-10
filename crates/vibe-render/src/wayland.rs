@@ -342,7 +342,9 @@ impl WaylandOverlay {
     }
 
     fn create_output_surface(
-        &self,
+        egl_instance: &egl::DynamicInstance<egl::EGL1_4>,
+        egl_display: egl::Display,
+        egl_config: egl::Config,
         compositor: &CompositorState,
         layer_shell: &LayerShell,
         qh: &QueueHandle<VibeWaylandState>,
@@ -372,9 +374,9 @@ impl WaylandOverlay {
         let wl_surface_id = layer_surface.wl_surface().id();
         let wl_egl_surface = WlEglSurface::new(wl_surface_id, init_w as i32, init_h as i32).ok()?;
         let egl_surface = unsafe {
-            self.egl_instance.create_window_surface(
-                self.egl_display,
-                self.egl_config,
+            egl_instance.create_window_surface(
+                egl_display,
+                egl_config,
                 wl_egl_surface.ptr() as *mut _,
                 None,
             )
@@ -441,7 +443,10 @@ impl WaylandOverlay {
         }
 
         for (out_opt, name, w, h) in matched {
-            if let Some(s) = self.create_output_surface(
+            if let Some(s) = Self::create_output_surface(
+                &self.egl_instance,
+                self.egl_display,
+                self.egl_config,
                 compositor,
                 layer_shell,
                 &qh,
