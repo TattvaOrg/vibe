@@ -8,4 +8,4 @@ vibe-core = { path = "../vibe-core" }
 log = { workspace = true }
 anyhow = { workspace = true }
 rustfft = "6.2"
-pipewire = "0.8"
+pipewire = "0.10"
