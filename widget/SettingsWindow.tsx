@@ -158,7 +158,7 @@ export default function SettingsWindow(connectors: string[]) {
         <box orientation={Gtk.Orientation.HORIZONTAL} spacing={12} cssClasses={["lumn-row"]}>
           <label label="Target Monitor" xalign={0} hexpand />
           <Gtk.DropDown
-            model={Gtk.StringList.new(monitorOptions)}
+            model={new Gtk.StringList(monitorOptions)}
             selected={Math.max(0, monitorOptions.indexOf(cfg.targetMonitor))}
             onNotifySelected={(dd: any) => {
               const chosen = monitorOptions[dd.selected] ?? "all";

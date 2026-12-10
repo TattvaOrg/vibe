@@ -4,6 +4,10 @@ declare module "astal" {
     static derive<A, R>(deps: [Variable<A>], fn: (a: A) => R): Variable<R>;
     static derive<A, B, R>(deps: [Variable<A>, Variable<B>], fn: (a: A, b: B) => R): Variable<R>;
     static derive<A, B, C, R>(deps: [Variable<A>, Variable<B>, Variable<C>], fn: (a: A, b: B, c: C) => R): Variable<R>;
+    static derive<A, B, C, D, R>(
+      deps: [Variable<A>, Variable<B>, Variable<C>, Variable<D>],
+      fn: (a: A, b: B, c: C, d: D) => R,
+    ): Variable<R>;
     static derive<T extends unknown[], R>(deps: Variable<unknown>[], fn: (...args: T) => R): Variable<R>;
     get(): T;
     set(value: T): void;
@@ -89,7 +93,7 @@ declare module "astal/gtk4" {
     ColorDialogButton: any;
     DropDown: any;
     StringList: {
-      new(strings: string[]): any;
+      new (strings: string[]): any;
     };
   };
 
@@ -132,6 +136,12 @@ declare module "astal/gtk4/jsx-runtime" {
   export function jsx(type: any, props: any, key?: any): any;
   export function jsxs(type: any, props: any, key?: any): any;
   export const Fragment: unique symbol;
+  export namespace JSX {
+    type Element = any;
+    interface IntrinsicElements {
+      [elemName: string]: any;
+    }
+  }
 }
 
 declare module "astal/gtk4/app" {
