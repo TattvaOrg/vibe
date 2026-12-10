@@ -1,0 +1,91 @@
+window.lumn-overlay {
+  background: transparent;
+}
+
+.lumn-glow {
+  border-radius: 20px;
+  transition: background 500ms ease, box-shadow 80ms ease-out, opacity 400ms ease;
+}
+
+window.lumn-settings-window {
+  background: transparent;
+  margin: 14px;
+}
+
+.lumn-settings-card {
+  min-width: 320px;
+  padding: 18px;
+  border-radius: 16px;
+  background-color: rgba(12, 12, 14, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  color: #f4f4f5;
+}
+
+.lumn-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.lumn-subtitle {
+  font-size: 12px;
+  color: #a1a1aa;
+}
+
+.lumn-row {
+  padding: 4px 0;
+  font-size: 13px;
+  color: #e4e4e7;
+}
+
+.lumn-slider-group {
+  padding: 2px 0;
+  font-size: 13px;
+  color: #e4e4e7;
+}
+
+.lumn-value {
+  font-size: 12px;
+  font-family: monospace;
+  color: #a1a1aa;
+}
+
+.lumn-close-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #e4e4e7;
+  font-size: 12px;
+}
+
+.lumn-close-btn:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+scale trough {
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+scale highlight {
+  border-radius: 999px;
+  background-color: #38bdf8;
+}
+
+scale slider {
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 999px;
+  background-color: #ffffff;
+}
+
+switch {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+switch:checked {
+  background-color: #38bdf8;
+}
