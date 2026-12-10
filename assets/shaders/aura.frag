@@ -6,17 +6,18 @@ out vec4 frag_color;
 uniform vec2 u_resolution;
 uniform float u_time;
 uniform float u_thickness;
-uniform float u_diffusion;
+uniform float u_glow_spread;
 uniform float u_intensity;
-uniform vec3 u_primary_color;
-uniform vec3 u_secondary_color;
+uniform float u_idle_opacity;
+uniform vec3 u_color_primary;
+uniform vec3 u_color_secondary;
 uniform float u_color_weight;
 uniform float u_corner_radius;
 uniform float u_screen_inset;
 uniform int u_tracer_enabled;
 uniform float u_tracer_position;
 uniform float u_tracer_tail;
-uniform float u_beat_energy;
+uniform float u_beat_intensity;
 uniform int u_mode;
 
 // Uniforms for direction, width, and glow
@@ -55,9 +56,9 @@ void main() {
     float dist_from_edge = abs(d);
 
     // Dynamic beat expansion
-    float beat_boost = u_beat_energy * 0.35;
+    float beat_boost = u_beat_intensity * 0.35;
     float current_thickness = u_thickness * (1.0 + beat_boost);
-    float current_intensity = u_intensity * (1.0 + beat_boost * 0.5);
+    float current_intensity = u_intensity * u_idle_opacity * (1.0 + beat_boost * 0.5);
 
     // Compute perimeter angular coordinate for color gradients & wave
     float t_param = angle_to_t(centered);
@@ -67,20 +68,20 @@ void main() {
     if (u_mode == 2) {
         // Fluid Wave: color ribbon flows around perimeter
         float wave = sin((t_param + u_time * 0.15) * TWO_PI) * 0.5 + 0.5;
-        base_color = mix(u_primary_color, u_secondary_color, wave);
+        base_color = mix(u_color_primary, u_color_secondary, wave);
     } else if (u_mode == 3) {
         // Ambient Breathe: gentle tempo-synced breathing luminescence
         float breathe = sin(u_time * 1.5) * 0.5 + 0.5;
         current_intensity *= (0.7 + 0.3 * breathe);
-        base_color = mix(u_primary_color, u_secondary_color, u_color_weight);
+        base_color = mix(u_color_primary, u_color_secondary, u_color_weight);
     } else {
-        // Standard primary/secondary gradient blend along display
-        float grad = smoothstep(0.0, 1.0, (sin(t_param * TWO_PI) * 0.5 + 0.5));
-        base_color = mix(u_primary_color, u_secondary_color, mix(grad, u_color_weight, 0.4));
+        // Standard primary/secondary gradient blend along display with subtle organic flow
+        float flow = sin((t_param + u_time * 0.05) * TWO_PI) * 0.5 + 0.5;
+        base_color = mix(u_color_primary, u_color_secondary, mix(flow, u_color_weight, 0.4));
     }
 
     // Volumetric Ambient Aura (Gaussian falloff inward from the edge)
-    float diffusion_factor = max(u_diffusion * current_thickness * 1.8, 1.0);
+    float diffusion_factor = max(u_glow_spread * current_thickness * 1.8, 1.0);
     float aura_alpha = exp(-dist_from_edge / diffusion_factor) * current_intensity;
     
     // Mask out outside screen boundary
@@ -106,16 +107,16 @@ void main() {
 
             // Baseline half-width with audio transient pulse
             float base_half_w = max(u_tracer_width * 0.5, 0.75);
-            float active_half_w = base_half_w * (1.0 + u_beat_energy * 0.45);
-            float active_glow = max(u_tracer_glow, 0.05) * (1.0 + u_beat_energy * 0.6);
+            float active_half_w = base_half_w * (1.0 + u_beat_intensity * 0.45);
+            float active_glow = max(u_tracer_glow, 0.05) * (1.0 + u_beat_intensity * 0.6);
 
             float core = smoothstep(active_half_w, 0.2, dist_from_edge) * 1.9;
             float bloom = exp(-dist_from_edge / (active_half_w * 2.6 + 5.0)) * active_glow * 1.5;
 
             // Dynamic perimeter beam gradient using album-art or custom primary/secondary colors
-            vec3 beam_tint = mix(u_primary_color, u_secondary_color, smoothstep(0.0, 0.85, tail_progress));
+            vec3 beam_tint = mix(u_color_primary, u_color_secondary, smoothstep(0.0, 0.85, tail_progress));
             vec3 tracer_color = mix(beam_tint, vec3(1.0), clamp(core * 0.65 * (1.0 - tail_progress * 0.5), 0.0, 1.0));
-            float tracer_alpha = clamp((core + bloom) * tail_falloff, 0.0, 1.0);
+            float tracer_alpha = clamp((core + bloom) * tail_falloff * u_idle_opacity, 0.0, 1.0);
 
             // Premultiplied additive composite over the ambient edge aura
             final_rgb += tracer_color * tracer_alpha;

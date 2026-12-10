@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::sync::Arc;
+
 use anyhow::{Context, Result};
 use khronos_egl as egl;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
@@ -11,6 +13,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 use smithay_client_toolkit::shell::WaylandSurface;
 use vibe_core::config::VibConfig;
 use vibe_core::types::{AudioState, Palette};
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{wl_output, wl_region, wl_surface};
 use wayland_client::{Connection, Proxy, QueueHandle};
 use wayland_egl::WlEglSurface;
@@ -22,15 +25,15 @@ pub struct VibeWaylandState {
     pub registry_state: RegistryState,
     pub output_state: OutputState,
     pub exit: bool,
-    pub width: u32,
-    pub height: u32,
+    pub pending_sizes: HashMap<ObjectId, (u32, u32)>,
+    pub outputs_dirty: bool,
 }
 
 impl ProvidesRegistryState for VibeWaylandState {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry_state
     }
-    smithay_client_toolkit::registry_handlers![];
+    smithay_client_toolkit::registry_handlers![OutputState];
 }
 
 impl OutputHandler for VibeWaylandState {
@@ -44,6 +47,7 @@ impl OutputHandler for VibeWaylandState {
         _qh: &QueueHandle<Self>,
         _output: wl_output::WlOutput,
     ) {
+        self.outputs_dirty = true;
     }
 
     fn update_output(
@@ -52,6 +56,7 @@ impl OutputHandler for VibeWaylandState {
         _qh: &QueueHandle<Self>,
         _output: wl_output::WlOutput,
     ) {
+        self.outputs_dirty = true;
     }
 
     fn output_destroyed(
@@ -60,6 +65,7 @@ impl OutputHandler for VibeWaylandState {
         _qh: &QueueHandle<Self>,
         _output: wl_output::WlOutput,
     ) {
+        self.outputs_dirty = true;
     }
 }
 
@@ -124,15 +130,15 @@ impl LayerShellHandler for VibeWaylandState {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _layer: &LayerSurface,
+        layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _serial: u32,
     ) {
-        if configure.new_size.0 > 0 {
-            self.width = configure.new_size.0;
-        }
-        if configure.new_size.1 > 0 {
-            self.height = configure.new_size.1;
+        if configure.new_size.0 > 0 && configure.new_size.1 > 0 {
+            self.pending_sizes.insert(
+                layer.wl_surface().id(),
+                (configure.new_size.0, configure.new_size.1),
+            );
         }
     }
 }
@@ -154,31 +160,42 @@ smithay_client_toolkit::delegate_output!(VibeWaylandState);
 smithay_client_toolkit::delegate_layer!(VibeWaylandState);
 smithay_client_toolkit::delegate_registry!(VibeWaylandState);
 
-/// Manages the Wayland display, layer-shell surface, and EGL context.
-pub struct WaylandOverlay {
-    egl_instance: Arc<egl::DynamicInstance<egl::EGL1_4>>,
-    egl_display: egl::Display,
-    egl_context: egl::Context,
+struct OutputSurface {
+    output_name: Option<String>,
+    layer_surface: LayerSurface,
+    wl_egl_surface: WlEglSurface,
     egl_surface: egl::Surface,
-    _wl_egl_surface: Option<WlEglSurface>,
-    _layer_surface: Option<LayerSurface>,
-    event_queue: Option<wayland_client::EventQueue<VibeWaylandState>>,
-    wayland_state: Option<VibeWaylandState>,
-    renderer: OverlayRenderer,
     width: u32,
     height: u32,
 }
 
+/// Manages the Wayland display, multi-monitor layer-shell surfaces, and EGL context.
+pub struct WaylandOverlay {
+    egl_instance: Arc<egl::DynamicInstance<egl::EGL1_4>>,
+    egl_display: egl::Display,
+    egl_config: egl::Config,
+    egl_context: egl::Context,
+    fallback_pbuffer: Option<egl::Surface>,
+    surfaces: Vec<OutputSurface>,
+    compositor: Option<CompositorState>,
+    layer_shell: Option<LayerShell>,
+    event_queue: Option<wayland_client::EventQueue<VibeWaylandState>>,
+    wayland_state: Option<VibeWaylandState>,
+    renderer: OverlayRenderer,
+    target_monitor: String,
+    default_width: u32,
+    default_height: u32,
+}
+
 impl WaylandOverlay {
-    /// Initialize a standalone or layer-shell connected EGL/OpenGL rendering surface.
-    pub fn new(mut width: u32, mut height: u32) -> Result<Self> {
+    /// Initialize a standalone or multi-monitor layer-shell connected EGL/OpenGL rendering surface.
+    pub fn new(width: u32, height: u32) -> Result<Self> {
         let egl_instance = unsafe {
             egl::DynamicInstance::<egl::EGL1_4>::load_required()
                 .map_err(|e| anyhow::anyhow!("Failed to load EGL library: {:?}", e))?
         };
         let egl_instance = Arc::new(egl_instance);
 
-        // Connect to Wayland environment using single Connection
         let conn_opt = Connection::connect_to_env().ok();
 
         let egl_display = if let Some(ref conn) = conn_opt {
@@ -212,7 +229,7 @@ impl WaylandOverlay {
             egl::NONE,
         ];
 
-        let config = egl_instance
+        let egl_config = egl_instance
             .choose_first_config(egl_display, &config_attribs)
             .map_err(|e| anyhow::anyhow!("Failed to choose EGL config: {:?}", e))?
             .context("No matching EGL config found")?;
@@ -232,15 +249,13 @@ impl WaylandOverlay {
         ];
 
         let egl_context = egl_instance
-            .create_context(egl_display, config, None, &context_attribs)
+            .create_context(egl_display, egl_config, None, &context_attribs)
             .map_err(|e| anyhow::anyhow!("Failed to create EGL context: {:?}", e))?;
 
-        // Try creating Wayland Layer Shell surface via the same Connection
-        let mut created_layer = None;
-        let mut created_wl_egl = None;
-        let mut created_egl_surface = None;
-        let mut created_queue = None;
-        let mut created_state = None;
+        let mut compositor_opt = None;
+        let mut layer_shell_opt = None;
+        let mut event_queue_opt = None;
+        let mut wayland_state_opt = None;
 
         if let Some(conn) = conn_opt {
             let (globals, mut event_queue) =
@@ -248,95 +263,44 @@ impl WaylandOverlay {
                     .map_err(|e| anyhow::anyhow!("Wayland registry init failed: {:?}", e))?;
 
             let qh = event_queue.handle();
-            let compositor_res = CompositorState::bind(&globals, &qh);
-            let layer_shell_res = LayerShell::bind(&globals, &qh);
-
-            if let (Ok(compositor), Ok(layer_shell)) = (compositor_res, layer_shell_res) {
-                let surface = compositor.create_surface(&qh);
-                let layer_surface = layer_shell.create_layer_surface(
-                    &qh,
-                    surface,
-                    Layer::Overlay,
-                    Some("vibe-overlay"),
-                    None,
-                );
-
-                layer_surface
-                    .set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
-                layer_surface.set_exclusive_zone(-1);
-                layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
-
-                // Transparent click-through input region
-                let region = compositor.wl_compositor().create_region(&qh, ());
-                layer_surface.wl_surface().set_input_region(Some(&region));
-                layer_surface.commit();
-
+            if let (Ok(compositor), Ok(layer_shell)) = (
+                CompositorState::bind(&globals, &qh),
+                LayerShell::bind(&globals, &qh),
+            ) {
                 let mut state = VibeWaylandState {
                     registry_state: RegistryState::new(&globals),
                     output_state: OutputState::new(&globals, &qh),
                     exit: false,
-                    width,
-                    height,
+                    pending_sizes: HashMap::new(),
+                    outputs_dirty: true,
                 };
-
-                // Perform initial dispatch to receive compositor configure geometry
+                // Roundtrip to enumerate all wl_output globals and their connector names
                 let _ = event_queue.roundtrip(&mut state);
-                if state.width > 0 && state.height > 0 {
-                    width = state.width;
-                    height = state.height;
-                }
 
-                let wl_surface_id = layer_surface.wl_surface().id();
-                let wl_egl_res = WlEglSurface::new(wl_surface_id, width as i32, height as i32);
-
-                if let Ok(wl_egl) = wl_egl_res {
-                    let win_surface_res = unsafe {
-                        egl_instance.create_window_surface(
-                            egl_display,
-                            config,
-                            wl_egl.ptr() as *mut _,
-                            None,
-                        )
-                    };
-
-                    if let Ok(surf) = win_surface_res {
-                        log::info!(
-                            "Created native Wayland layer-shell EGL window surface ({}x{})",
-                            width,
-                            height
-                        );
-                        created_layer = Some(layer_surface);
-                        created_wl_egl = Some(wl_egl);
-                        created_egl_surface = Some(surf);
-                        created_queue = Some(event_queue);
-                        created_state = Some(state);
-                    }
-                }
+                compositor_opt = Some(compositor);
+                layer_shell_opt = Some(layer_shell);
+                event_queue_opt = Some(event_queue);
+                wayland_state_opt = Some(state);
             }
         }
 
-        // Fallback pbuffer surface if layer-shell wasn't available
-        let egl_surface = if let Some(surf) = created_egl_surface {
-            surf
-        } else {
-            let pbuffer_attribs = [
-                egl::WIDTH,
-                width as i32,
-                egl::HEIGHT,
-                height as i32,
-                egl::NONE,
-            ];
-
-            egl_instance
-                .create_pbuffer_surface(egl_display, config, &pbuffer_attribs)
-                .map_err(|e| anyhow::anyhow!("Failed to create EGL pbuffer surface: {:?}", e))?
-        };
+        // Create a fallback pbuffer so we can always initialize the GL context & shader program
+        let pbuffer_attribs = [
+            egl::WIDTH,
+            width as i32,
+            egl::HEIGHT,
+            height as i32,
+            egl::NONE,
+        ];
+        let fallback_pbuffer = egl_instance
+            .create_pbuffer_surface(egl_display, egl_config, &pbuffer_attribs)
+            .map_err(|e| anyhow::anyhow!("Failed to create EGL pbuffer surface: {:?}", e))?;
 
         egl_instance
             .make_current(
                 egl_display,
-                Some(egl_surface),
-                Some(egl_surface),
+                Some(fallback_pbuffer),
+                Some(fallback_pbuffer),
                 Some(egl_context),
             )
             .map_err(|e| anyhow::anyhow!("Failed to make EGL context current: {:?}", e))?;
@@ -354,61 +318,234 @@ impl WaylandOverlay {
         };
 
         log::info!("Initialized OpenGL 3.3 Core shader pipeline");
-
         let renderer = OverlayRenderer::new(gl)?;
 
-        Ok(Self {
+        let mut overlay = Self {
             egl_instance,
             egl_display,
+            egl_config,
             egl_context,
-            egl_surface,
-            _wl_egl_surface: created_wl_egl,
-            _layer_surface: created_layer,
-            event_queue: created_queue,
-            wayland_state: created_state,
+            fallback_pbuffer: Some(fallback_pbuffer),
+            surfaces: Vec::new(),
+            compositor: compositor_opt,
+            layer_shell: layer_shell_opt,
+            event_queue: event_queue_opt,
+            wayland_state: wayland_state_opt,
             renderer,
-            width,
-            height,
+            target_monitor: "all".to_string(),
+            default_width: width,
+            default_height: height,
+        };
+
+        overlay.rebuild_surfaces();
+        Ok(overlay)
+    }
+
+    fn create_output_surface(
+        &self,
+        compositor: &CompositorState,
+        layer_shell: &LayerShell,
+        qh: &QueueHandle<VibeWaylandState>,
+        output: Option<&wl_output::WlOutput>,
+        output_name: Option<String>,
+        init_w: u32,
+        init_h: u32,
+    ) -> Option<OutputSurface> {
+        let surface = compositor.create_surface(qh);
+        let layer_surface = layer_shell.create_layer_surface(
+            qh,
+            surface,
+            Layer::Overlay,
+            Some("vibe-overlay"),
+            output,
+        );
+
+        layer_surface.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer_surface.set_exclusive_zone(-1);
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+
+        // Empty wl_region for full click-through input passthrough
+        let region = compositor.wl_compositor().create_region(qh, ());
+        layer_surface.wl_surface().set_input_region(Some(&region));
+        layer_surface.commit();
+
+        let wl_surface_id = layer_surface.wl_surface().id();
+        let wl_egl_surface = WlEglSurface::new(wl_surface_id, init_w as i32, init_h as i32).ok()?;
+        let egl_surface = unsafe {
+            self.egl_instance.create_window_surface(
+                self.egl_display,
+                self.egl_config,
+                wl_egl_surface.ptr() as *mut _,
+                None,
+            )
+        }
+        .ok()?;
+
+        log::info!(
+            "Created Wayland layer-shell EGL surface for output {:?} ({}x{})",
+            output_name.as_deref().unwrap_or("default"),
+            init_w,
+            init_h
+        );
+
+        Some(OutputSurface {
+            output_name,
+            layer_surface,
+            wl_egl_surface,
+            egl_surface,
+            width: init_w,
+            height: init_h,
         })
     }
 
-    /// Render one frame with current system state.
+    fn rebuild_surfaces(&mut self) {
+        let (Some(compositor), Some(layer_shell), Some(queue), Some(state)) = (
+            self.compositor.as_ref(),
+            self.layer_shell.as_ref(),
+            self.event_queue.as_mut(),
+            self.wayland_state.as_mut(),
+        ) else {
+            return;
+        };
+
+        // Destroy existing EGL window surfaces cleanly
+        for surf in self.surfaces.drain(..) {
+            let _ = self.egl_instance.destroy_surface(self.egl_display, surf.egl_surface);
+            drop(surf.layer_surface);
+        }
+
+        let qh = queue.handle();
+        let target = self.target_monitor.trim();
+
+        let mut matched = Vec::new();
+        for output in state.output_state.outputs() {
+            let info = state.output_state.info(&output);
+            let name = info.as_ref().and_then(|i| i.name.clone());
+            let (w, h) = info
+                .as_ref()
+                .and_then(|i| i.logical_size)
+                .map(|(w, h)| (w.max(1) as u32, h.max(1) as u32))
+                .unwrap_or((self.default_width, self.default_height));
+
+            let include = target.eq_ignore_ascii_case("all")
+                || name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(target));
+
+            if include {
+                matched.push((Some(output), name, w, h));
+            }
+        }
+
+        // Fallback to compositor default output if none matched or none enumerated yet
+        if matched.is_empty() && target.eq_ignore_ascii_case("all") {
+            matched.push((None, None, self.default_width, self.default_height));
+        }
+
+        for (out_opt, name, w, h) in matched {
+            if let Some(s) = self.create_output_surface(
+                compositor,
+                layer_shell,
+                &qh,
+                out_opt.as_ref(),
+                name,
+                w,
+                h,
+            ) {
+                self.surfaces.push(s);
+            }
+        }
+
+        let _ = queue.roundtrip(state);
+        state.outputs_dirty = false;
+    }
+
+    /// Render one frame across all targeted Wayland outputs.
     pub fn render_frame(&mut self, config: &VibConfig, audio: &AudioState, palette: &Palette) {
-        let mut new_dims = None;
+        if config.target_monitor != self.target_monitor {
+            self.target_monitor = config.target_monitor.clone();
+            self.rebuild_surfaces();
+        }
+
+        let mut outputs_dirty = false;
         if let (Some(queue), Some(state)) = (&mut self.event_queue, &mut self.wayland_state) {
             let _ = queue.dispatch_pending(state);
             let _ = queue.flush();
-            if state.width != self.width || state.height != self.height {
-                new_dims = Some((state.width, state.height));
+            outputs_dirty = state.outputs_dirty;
+
+            for surf in &mut self.surfaces {
+                let id = surf.layer_surface.wl_surface().id();
+                if let Some((w, h)) = state.pending_sizes.remove(&id) {
+                    if w != surf.width || h != surf.height {
+                        surf.width = w;
+                        surf.height = h;
+                        surf.wl_egl_surface.resize(w as i32, h as i32, 0, 0);
+                    }
+                }
             }
         }
-        if let Some((w, h)) = new_dims {
-            self.resize(w, h);
+
+        if outputs_dirty {
+            self.rebuild_surfaces();
         }
 
-        self.renderer.render(config, audio, palette, self.width, self.height);
-        let _ = self.egl_instance.swap_buffers(self.egl_display, self.egl_surface);
+        if self.surfaces.is_empty() {
+            if let Some(pbuf) = self.fallback_pbuffer {
+                let _ = self.egl_instance.make_current(
+                    self.egl_display,
+                    Some(pbuf),
+                    Some(pbuf),
+                    Some(self.egl_context),
+                );
+                self.renderer
+                    .render(config, audio, palette, self.default_width, self.default_height);
+                let _ = self.egl_instance.swap_buffers(self.egl_display, pbuf);
+            }
+            return;
+        }
+
+        for surf in &self.surfaces {
+            let _ = self.egl_instance.make_current(
+                self.egl_display,
+                Some(surf.egl_surface),
+                Some(surf.egl_surface),
+                Some(self.egl_context),
+            );
+            self.renderer
+                .render(config, audio, palette, surf.width, surf.height);
+            let _ = self
+                .egl_instance
+                .swap_buffers(self.egl_display, surf.egl_surface);
+        }
     }
 
-    /// Resize viewport
-    pub fn resize(&mut self, width: u32, height: u32) {
-        self.width = width;
-        self.height = height;
-        if let Some(ref mut wl_egl) = self._wl_egl_surface {
-            wl_egl.resize(width as i32, height as i32, 0, 0);
-        }
+    /// Returns true when the renderer has faded out to 0 opacity due to idle silence.
+    pub fn is_idle_blackout(&self) -> bool {
+        self.renderer.is_idle_blackout()
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
-        (self.width, self.height)
+        self.surfaces
+            .first()
+            .map(|s| (s.width, s.height))
+            .unwrap_or((self.default_width, self.default_height))
     }
 }
 
 impl Drop for WaylandOverlay {
     fn drop(&mut self) {
-        let _ = self.egl_instance.make_current(self.egl_display, None, None, None);
-        let _ = self.egl_instance.destroy_surface(self.egl_display, self.egl_surface);
-        let _ = self.egl_instance.destroy_context(self.egl_display, self.egl_context);
+        let _ = self
+            .egl_instance
+            .make_current(self.egl_display, None, None, None);
+        for surf in self.surfaces.drain(..) {
+            let _ = self
+                .egl_instance
+                .destroy_surface(self.egl_display, surf.egl_surface);
+        }
+        if let Some(pbuf) = self.fallback_pbuffer.take() {
+            let _ = self.egl_instance.destroy_surface(self.egl_display, pbuf);
+        }
+        let _ = self
+            .egl_instance
+            .destroy_context(self.egl_display, self.egl_context);
         let _ = self.egl_instance.terminate(self.egl_display);
     }
 }

@@ -1,25 +1,37 @@
+use std::io::Cursor;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::{self, Receiver, Sender},
     Arc,
 };
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use pipewire as pw;
+use pw::spa::param::audio::{AudioFormat, AudioInfoRaw};
+use pw::spa::param::ParamType;
+use pw::spa::pod::serialize::PodSerializer;
+use pw::spa::pod::{Object, Pod, Value};
+use pw::spa::utils::{Direction, SpaTypes};
 use vibe_core::types::AudioState;
 
 use crate::analysis::AudioAnalyzer;
 
-/// Background audio capturer monitoring system audio streams.
+struct StreamUserData {
+    analyzer: AudioAnalyzer,
+    accumulator: Vec<f32>,
+    callback: Arc<dyn Fn(AudioState) + Send + Sync>,
+    channels: usize,
+}
+
+/// Background audio capturer monitoring PipeWire desktop audio sink streams.
 pub struct AudioCapture {
     running: Arc<AtomicBool>,
     thread_handle: Option<JoinHandle<()>>,
 }
 
 impl AudioCapture {
-    /// Start audio capture in a background thread, reporting updates via the callback.
+    /// Start PipeWire sink-monitor audio capture in a background thread.
     pub fn start<F>(on_audio_state: F) -> Result<Self>
     where
         F: Fn(AudioState) + Send + Sync + 'static,
@@ -28,17 +40,19 @@ impl AudioCapture {
         let running_clone = running.clone();
 
         let thread_handle = thread::Builder::new()
-            .name("vibe-audio-capture".into())
+            .name("vibe-pipewire-audio".into())
             .spawn(move || {
+                pw::init();
                 let callback = Arc::new(on_audio_state);
                 while running_clone.load(Ordering::Relaxed) {
-                    if let Err(e) = Self::run_capture_loop(&running_clone, callback.clone()) {
-                        log::warn!("Audio capture loop error, retrying in 2s: {:#}", e);
+                    if let Err(e) = Self::run_pipewire_loop(&running_clone, callback.clone()) {
+                        log::warn!("PipeWire audio monitor error, retrying in 2s: {:#}", e);
+                        callback(AudioState::default());
                         thread::sleep(Duration::from_secs(2));
                     }
                 }
             })
-            .context("Spawning audio capture thread")?;
+            .context("Spawning PipeWire audio capture thread")?;
 
         Ok(Self {
             running,
@@ -46,96 +60,145 @@ impl AudioCapture {
         })
     }
 
-    fn run_capture_loop(
+    fn run_pipewire_loop(
         running: &Arc<AtomicBool>,
         callback: Arc<dyn Fn(AudioState) + Send + Sync>,
     ) -> Result<()> {
-        let host = cpal::default_host();
+        let mainloop = pw::main_loop::MainLoop::new(None)
+            .map_err(|e| anyhow::anyhow!("Failed to create PipeWire MainLoop: {:?}", e))?;
+        let context = pw::context::Context::new(&mainloop)
+            .map_err(|e| anyhow::anyhow!("Failed to create PipeWire Context: {:?}", e))?;
+        let core = context
+            .connect(None)
+            .map_err(|e| anyhow::anyhow!("Failed to connect to PipeWire daemon: {:?}", e))?;
 
-        // Attempt to find default input or monitor device
-        let device = host
-            .default_input_device()
-            .context("No audio capture device found on host")?;
-
-        log::info!("Audio capture using device: {}", device.name().unwrap_or_else(|_| "Default".into()));
-
-        let default_config = device.default_input_config().context("Failed to get default input config")?;
-        let sample_rate = default_config.sample_rate().0 as f32;
-        let channels = default_config.channels() as usize;
-
-        let (tx, rx): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = mpsc::channel();
-
-        let err_fn = |err| log::error!("An error occurred on audio stream: {}", err);
-
-        let stream = match default_config.sample_format() {
-            cpal::SampleFormat::F32 => device.build_input_stream(
-                &default_config.into(),
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    let mono: Vec<f32> = if channels > 1 {
-                        data.chunks(channels).map(|c| c.iter().sum::<f32>() / channels as f32).collect()
-                    } else {
-                        data.to_vec()
-                    };
-                    let _ = tx.send(mono);
-                },
-                err_fn,
-                None,
-            )?,
-            cpal::SampleFormat::I16 => device.build_input_stream(
-                &default_config.into(),
-                move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                    let mono: Vec<f32> = if channels > 1 {
-                        data.chunks(channels)
-                            .map(|c| c.iter().map(|&s| s as f32 / i16::MAX as f32).sum::<f32>() / channels as f32)
-                            .collect()
-                    } else {
-                        data.iter().map(|&s| s as f32 / i16::MAX as f32).collect()
-                    };
-                    let _ = tx.send(mono);
-                },
-                err_fn,
-                None,
-            )?,
-            _ => anyhow::bail!("Unsupported sample format for audio capture"),
+        let props = pw::properties::properties! {
+            *pw::keys::MEDIA_TYPE => "Audio",
+            *pw::keys::MEDIA_CATEGORY => "Capture",
+            *pw::keys::MEDIA_ROLE => "Music",
+            *pw::keys::STREAM_CAPTURE_SINK => "true",
         };
 
-        stream.play().context("Failed to start audio stream")?;
+        let stream = pw::stream::Stream::new(&core, "vibe-audio-monitor", props)
+            .map_err(|e| anyhow::anyhow!("Failed to create PipeWire Stream: {:?}", e))?;
 
-        let mut analyzer = AudioAnalyzer::new(2048, sample_rate);
-        let mut sample_accumulator: Vec<f32> = Vec::with_capacity(2048);
+        let user_data = StreamUserData {
+            analyzer: AudioAnalyzer::new(2048, 48000.0),
+            accumulator: Vec::with_capacity(4096),
+            callback: callback.clone(),
+            channels: 2,
+        };
 
-        while running.load(Ordering::Relaxed) {
-            match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(samples) => {
-                    sample_accumulator.extend(samples);
-                    if sample_accumulator.len() >= 2048 {
-                        let state = analyzer.process(&sample_accumulator[..2048]);
-                        callback(state);
-                        sample_accumulator.drain(..1024); // 50% overlap for fluid tracking
+        let _listener = stream
+            .add_local_listener_with_user_data(user_data)
+            .state_changed(|_, _, old, new| {
+                log::debug!("PipeWire stream state: {:?} -> {:?}", old, new);
+            })
+            .process(|stream, data| {
+                let Some(mut buffer) = stream.dequeue_buffer() else {
+                    return;
+                };
+                let datas = buffer.datas_mut();
+                let Some(d) = datas.first_mut() else {
+                    return;
+                };
+                let chunk_size = d.chunk().size() as usize;
+                let Some(slice) = d.data() else {
+                    return;
+                };
+
+                let valid_len = chunk_size.min(slice.len());
+                let sample_bytes = &slice[..valid_len];
+                let float_count = sample_bytes.len() / std::mem::size_of::<f32>();
+                if float_count == 0 {
+                    return;
+                }
+
+                // Convert raw F32LE bytes to mono f32 samples
+                let channels = data.channels.max(1);
+                let mut floats = Vec::with_capacity(float_count);
+                for chunk in sample_bytes.chunks_exact(4) {
+                    floats.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
+
+                if channels > 1 {
+                    for frame in floats.chunks(channels) {
+                        let sum: f32 = frame.iter().sum();
+                        data.accumulator.push(sum / frame.len() as f32);
                     }
+                } else {
+                    data.accumulator.extend_from_slice(&floats);
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // Send idle/quiet state on timeout
-                    callback(AudioState::default());
+
+                while data.accumulator.len() >= 2048 {
+                    let state = data.analyzer.process(&data.accumulator[..2048]);
+                    (data.callback)(state);
+                    data.accumulator.drain(..1024);
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            })
+            .register()
+            .map_err(|e| anyhow::anyhow!("Failed to register PipeWire stream listener: {:?}", e))?;
+
+        let mut audio_info = AudioInfoRaw::new();
+        audio_info.set_format(AudioFormat::F32LE);
+        audio_info.set_rate(48000);
+        audio_info.set_channels(2);
+
+        let obj = Object {
+            type_: SpaTypes::ObjectParamFormat.as_raw(),
+            id: ParamType::EnumFormat.as_raw(),
+            properties: audio_info.into(),
+        };
+
+        let serialized = PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(obj))
+            .map_err(|e| anyhow::anyhow!("Failed to serialize SPA audio format Pod: {:?}", e))?
+            .0
+            .into_inner();
+
+        let pod = Pod::from_bytes(&serialized).context("Invalid SPA Pod bytes")?;
+        let mut params = [pod];
+
+        stream
+            .connect(
+                Direction::Input,
+                None,
+                pw::stream::StreamFlags::AUTOCONNECT
+                    | pw::stream::StreamFlags::MAP_BUFFERS
+                    | pw::stream::StreamFlags::RT_PROCESS,
+                &mut params,
+            )
+            .map_err(|e| anyhow::anyhow!("Failed to connect PipeWire monitor stream: {:?}", e))?;
+
+        log::info!("PipeWire sink-monitor audio stream connected (stream.capture.sink = true)");
+
+        // Periodic timer to allow clean shutdown when AudioCapture is dropped
+        let mainloop_weak = mainloop.downgrade();
+        let running_timer = running.clone();
+        let _timer = mainloop.loop_().add_timer(move |_| {
+            if !running_timer.load(Ordering::Relaxed) {
+                if let Some(ml) = mainloop_weak.upgrade() {
+                    ml.quit();
+                }
             }
-        }
+        });
+        _timer
+            .update_timer(
+                Some(Duration::from_millis(200)),
+                Some(Duration::from_millis(200)),
+            )
+            .into_result()
+            .map_err(|e| anyhow::anyhow!("Failed to arm PipeWire shutdown timer: {:?}", e))?;
 
+        mainloop.run();
         Ok(())
-    }
-
-    /// Stop audio capture
-    pub fn stop(&mut self) {
-        self.running.store(false, Ordering::Relaxed);
-        if let Some(handle) = self.thread_handle.take() {
-            let _ = handle.join();
-        }
     }
 }
 
 impl Drop for AudioCapture {
     fn drop(&mut self) {
-        self.stop();
+        self.running.store(false, Ordering::Relaxed);
+        if let Some(handle) = self.thread_handle.take() {
+            let _ = handle.join();
+        }
     }
 }

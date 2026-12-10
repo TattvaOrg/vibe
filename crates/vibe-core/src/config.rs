@@ -123,6 +123,26 @@ pub struct VibConfig {
     /// Seconds before auto-hiding the overlay.
     #[serde(default = "default_now_playing_auto_hide_secs")]
     pub now_playing_auto_hide_secs: u32,
+
+    /// Target monitor connector name (e.g. "eDP-1") or "all".
+    #[serde(default = "default_target_monitor")]
+    pub target_monitor: String,
+
+    /// High-level mode ("music_sync" | "static") for lumn-linux config compatibility.
+    #[serde(default)]
+    pub mode: Option<String>,
+
+    /// Optional hex color overrides for [primary, secondary] (e.g. ["#FF5500", "#00AAFF"]).
+    #[serde(default)]
+    pub override_colors: Option<[String; 2]>,
+
+    /// Normalized border thickness (0.01 to 0.2). When set, overrides `glow_thickness`.
+    #[serde(default)]
+    pub thickness: Option<f32>,
+
+    /// Normalized glow spread / falloff softness (0.01 to 0.5). When set, overrides `glow_diffusion`.
+    #[serde(default)]
+    pub glow_spread: Option<f32>,
 }
 
 // ── serde default helpers ────────────────────────────────────────────
@@ -151,6 +171,7 @@ fn default_screen_inset() -> f32 { 4.0 }
 fn default_now_playing_visible() -> bool { true }
 fn default_now_playing_auto_hide() -> bool { true }
 fn default_now_playing_auto_hide_secs() -> u32 { 5 }
+fn default_target_monitor() -> String { "all".to_string() }
 
 impl Default for VibConfig {
     fn default() -> Self {
@@ -183,13 +204,28 @@ impl Default for VibConfig {
             now_playing_visible: default_now_playing_visible(),
             now_playing_auto_hide: default_now_playing_auto_hide(),
             now_playing_auto_hide_secs: default_now_playing_auto_hide_secs(),
+            target_monitor: default_target_monitor(),
+            mode: None,
+            override_colors: None,
+            thickness: None,
+            glow_spread: None,
         }
     }
 }
 
 impl VibConfig {
     /// Return the directory that holds the configuration file.
+    ///
+    /// Prefers `~/.config/lumn-linux` if `~/.config/lumn-linux/config.toml` exists,
+    /// otherwise uses the standard `vibe` config directory (`~/.config/vibe`).
     fn config_dir() -> PathBuf {
+        let mut lumn_dir = dirs_fallback_home();
+        lumn_dir.push(".config");
+        lumn_dir.push("lumn-linux");
+        if lumn_dir.join("config.toml").exists() {
+            return lumn_dir;
+        }
+
         directories::ProjectDirs::from("", "", "vibe")
             .map(|d| d.config_dir().to_path_buf())
             .unwrap_or_else(|| {
@@ -198,6 +234,45 @@ impl VibConfig {
                 p.push("vibe");
                 p
             })
+    }
+
+    /// Returns true if the config explicitly selects `"static"` mode (or `SteadyGlow`).
+    pub fn is_static_mode(&self) -> bool {
+        if let Some(ref m) = self.mode {
+            return m.eq_ignore_ascii_case("static");
+        }
+        matches!(self.animation_mode, AnimationMode::SteadyGlow)
+    }
+
+    /// Returns overridden `[primary, secondary]` RGB colors in `0.0..=1.0`, if configured.
+    pub fn resolved_override_colors(&self) -> Option<([f32; 3], [f32; 3])> {
+        if let Some([ref p_hex, ref s_hex]) = self.override_colors {
+            if let (Some(p), Some(s)) = (parse_hex_rgb(p_hex), parse_hex_rgb(s_hex)) {
+                return Some((p, s));
+            }
+        }
+        if self.override_album_color {
+            return Some((self.primary_color, self.secondary_color));
+        }
+        None
+    }
+
+    /// Effective border thickness in pixels (supporting normalized `thickness` 0.01..0.2).
+    pub fn effective_thickness_px(&self, min_dim: f32) -> f32 {
+        if let Some(t) = self.thickness {
+            t.clamp(0.01, 0.2) * (min_dim * 0.5)
+        } else {
+            self.glow_thickness
+        }
+    }
+
+    /// Effective glow spread / diffusion factor.
+    pub fn effective_glow_spread(&self) -> f32 {
+        if let Some(spread) = self.glow_spread {
+            (spread.clamp(0.01, 0.5) * 2.0).clamp(0.02, 1.0)
+        } else {
+            self.glow_diffusion
+        }
     }
 
     /// Full path to the configuration file.
@@ -244,6 +319,18 @@ impl VibConfig {
         log::info!("config saved to {}", path.display());
         Ok(())
     }
+}
+
+/// Parse a `#RRGGBB` or `RRGGBB` hex string into normalized `[r, g, b]` floats.
+pub fn parse_hex_rgb(hex: &str) -> Option<[f32; 3]> {
+    let clean = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    if clean.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&clean[0..2], 16).ok()? as f32 / 255.0;
+    let g = u8::from_str_radix(&clean[2..4], 16).ok()? as f32 / 255.0;
+    let b = u8::from_str_radix(&clean[4..6], 16).ok()? as f32 / 255.0;
+    Some([r, g, b])
 }
 
 /// Fallback `$HOME` when `directories` cannot determine project dirs.
@@ -328,5 +415,36 @@ impl ConfigWatcher {
             _watcher: watcher,
             _thread: handle,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_hex_rgb_colors() {
+        let c = parse_hex_rgb("#FF8000").expect("valid hex");
+        assert!((c[0] - 1.0).abs() < 1e-3);
+        assert!((c[1] - 128.0 / 255.0).abs() < 1e-3);
+        assert!((c[2] - 0.0).abs() < 1e-3);
+        assert!(parse_hex_rgb("invalid").is_none());
+    }
+
+    #[test]
+    fn deserializes_lumn_config_fields() {
+        let toml_str = r##"
+            mode = "static"
+            override_colors = ["#112233", "#AABBCC"]
+            thickness = 0.08
+            glow_spread = 0.25
+            corner_radius = 24.0
+            target_monitor = "eDP-1"
+        "##;
+        let cfg: VibConfig = toml::from_str(toml_str).expect("valid toml");
+        assert!(cfg.is_static_mode());
+        assert_eq!(cfg.target_monitor, "eDP-1");
+        assert_eq!(cfg.corner_radius, 24.0);
+        assert!(cfg.resolved_override_colors().is_some());
     }
 }
