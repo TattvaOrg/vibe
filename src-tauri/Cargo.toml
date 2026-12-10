@@ -1,0 +1,25 @@
+[package]
+name = "lumn"
+version = "0.1.0"
+description = "Lumn-style ambient screen-edge rim lighting for Linux Wayland"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+dirs = "6"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+gtk = "0.19"
+pipewire = "0.10"
+rustfft = "6.2"
+zbus = "5"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+color-thief = "0.2"

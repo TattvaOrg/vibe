@@ -1,0 +1,50 @@
+:root {
+  --color-primary: rgba(56, 189, 248, 0.85);
+  --color-secondary: rgba(168, 85, 247, 0.85);
+  --color-primary-soft: rgba(56, 189, 248, 0.34);
+  --color-secondary-soft: rgba(168, 85, 247, 0.34);
+  --color-primary-spill: rgba(56, 189, 248, 0.22);
+  --color-secondary-spill: rgba(168, 85, 247, 0.22);
+  --rim-thickness: 22px;
+  --mid-spread: 54px;
+  --glow-spread: 96px;
+  --spill-offset: 14px;
+  --corner-radius: 20px;
+  --glow-opacity: 0;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lumn-glow {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border-radius: var(--corner-radius);
+  opacity: var(--glow-opacity);
+  will-change: opacity, transform;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 0% 0%, var(--color-primary-spill) 0%, transparent 55%),
+    radial-gradient(ellipse at 100% 100%, var(--color-secondary-spill) 0%, transparent 55%);
+  box-shadow:
+    inset 0 0 var(--rim-thickness) calc(var(--rim-thickness) * 0.2) var(--color-primary),
+    inset var(--spill-offset) var(--spill-offset) var(--mid-spread) 0px var(--color-primary-soft),
+    inset calc(var(--spill-offset) * -1) calc(var(--spill-offset) * -1) var(--mid-spread) 0px var(--color-secondary-soft),
+    inset 0 0 var(--glow-spread) calc(var(--glow-spread) * 0.08) var(--color-primary-spill),
+    inset 0 0 calc(var(--glow-spread) * 1.35) calc(var(--glow-spread) * 0.12) var(--color-secondary-spill);
+  transition:
+    background 500ms ease,
+    box-shadow 80ms ease-out,
+    opacity 400ms ease;
+}
