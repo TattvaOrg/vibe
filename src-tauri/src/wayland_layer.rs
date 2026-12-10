@@ -4,7 +4,6 @@ use std::os::raw::{c_char, c_int, c_void};
 
 use gtk::cairo;
 use gtk::gdk;
-use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -42,7 +41,7 @@ pub fn configure_overlay_layer(window: &WebviewWindow, monitor_index: Option<usi
         gtk_win.set_visual(Some(&visual));
     }
 
-    let gtk_window_ptr = gtk_win.upcast_ref::<gtk::Window>().to_glib_none().0 as *mut c_void;
+    let gtk_window_ptr = gtk_win.as_ptr() as *mut c_void;
     let ns = CString::new("lumn-overlay").expect("valid CString");
 
     unsafe {
@@ -59,7 +58,7 @@ pub fn configure_overlay_layer(window: &WebviewWindow, monitor_index: Option<usi
         if let Some(idx) = monitor_index {
             if let Some(display) = gdk::Display::default() {
                 if let Some(mon) = display.monitor(idx as i32) {
-                    let mon_ptr = mon.to_glib_none().0 as *mut c_void;
+                    let mon_ptr = mon.as_ptr() as *mut c_void;
                     gtk_layer_set_monitor(gtk_window_ptr, mon_ptr);
                 }
             }
