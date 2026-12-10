@@ -164,7 +164,7 @@ async fn run_daemon(state: AppState) -> Result<()> {
 
     log::info!("Vibe overlay active: 60 FPS GLSL shader pipeline running.");
 
-    // 5. Main 60 FPS Render Loop
+    // 5. Main 60 FPS Render Loop (drops to low-power idle cadence when faded out)
     while state.is_running() {
         let config = state.config();
         let audio = state.audio();
@@ -172,8 +172,12 @@ async fn run_daemon(state: AppState) -> Result<()> {
 
         overlay.render_frame(&config, &audio, &palette);
 
-        // Sleep ~16ms for 60 FPS target
-        tokio::time::sleep(Duration::from_millis(16)).await;
+        let frame_sleep = if overlay.is_idle_blackout() {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_millis(16)
+        };
+        tokio::time::sleep(frame_sleep).await;
     }
 
     Ok(())

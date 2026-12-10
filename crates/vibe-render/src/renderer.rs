@@ -24,6 +24,10 @@ pub struct OverlayRenderer {
     motion_phase: MotionPhase,
     last_frame: Instant,
     start_time: Instant,
+    current_primary: [f32; 3],
+    current_secondary: [f32; 3],
+    idle_opacity: f32,
+    silence_secs: f32,
 }
 
 impl OverlayRenderer {
@@ -77,8 +81,17 @@ impl OverlayRenderer {
                 motion_phase: MotionPhase::Moving { distance_traveled: 0.0 },
                 last_frame: Instant::now(),
                 start_time: Instant::now(),
+                current_primary: [0.22, 0.74, 0.97],
+                current_secondary: [0.39, 0.40, 0.95],
+                idle_opacity: 1.0,
+                silence_secs: 0.0,
             })
         }
+    }
+
+    /// Returns true when the glow has completely faded out due to idle silence.
+    pub fn is_idle_blackout(&self) -> bool {
+        self.idle_opacity <= 0.001
     }
 
     /// Render one frame of the ambient aura and tracer beam.
@@ -91,9 +104,39 @@ impl OverlayRenderer {
         height: u32,
     ) {
         let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32();
+        let dt = now.duration_since(self.last_frame).as_secs_f32().clamp(0.0, 0.1);
         self.last_frame = now;
         let elapsed = now.duration_since(self.start_time).as_secs_f32();
+
+        // Smooth 500ms color transition (lerp) on track / config changes
+        let (target_primary, target_secondary) = if let Some((p, s)) = config.resolved_override_colors() {
+            (p, s)
+        } else {
+            (palette.primary.to_array(), palette.secondary.to_array())
+        };
+        let target_secondary = if config.gradient_colors <= 1 {
+            target_primary
+        } else {
+            target_secondary
+        };
+
+        let color_lerp = (dt / 0.5).clamp(0.0, 1.0);
+        for i in 0..3 {
+            self.current_primary[i] += (target_primary[i] - self.current_primary[i]) * color_lerp;
+            self.current_secondary[i] += (target_secondary[i] - self.current_secondary[i]) * color_lerp;
+        }
+
+        // Idle fade-out when audio is silent or paused (in music_sync mode)
+        let is_silent = audio.energy < 0.005 && audio.bass_energy < 0.005 && !audio.beat;
+        if config.is_static_mode() || !is_silent {
+            self.silence_secs = 0.0;
+            self.idle_opacity = (self.idle_opacity + dt * 3.0).min(1.0);
+        } else {
+            self.silence_secs += dt;
+            if self.silence_secs > 1.0 {
+                self.idle_opacity = (self.idle_opacity - dt * 1.5).max(0.0);
+            }
+        }
 
         // Advance tracer beam along the perimeter according to direction and pause mode
         let beat_multiplier = 1.0 + (audio.bass_energy * 1.5);
@@ -181,24 +224,26 @@ impl OverlayRenderer {
             // Set uniforms
             self.set_uniform_2f("u_resolution", width as f32, height as f32);
             self.set_uniform_1f("u_time", elapsed);
-            self.set_uniform_1f("u_thickness", config.glow_thickness);
-            self.set_uniform_1f("u_diffusion", config.glow_diffusion);
+            self.set_uniform_1f(
+                "u_thickness",
+                config.effective_thickness_px(width.min(height) as f32),
+            );
+            self.set_uniform_1f("u_glow_spread", config.effective_glow_spread());
             self.set_uniform_1f("u_intensity", config.glow_intensity);
+            self.set_uniform_1f("u_idle_opacity", self.idle_opacity);
 
-            let primary = if config.override_album_color {
-                config.primary_color
-            } else {
-                palette.primary.to_array()
-            };
-            let secondary = if config.gradient_colors <= 1 {
-                primary
-            } else if config.override_album_color {
-                config.secondary_color
-            } else {
-                palette.secondary.to_array()
-            };
-            self.set_uniform_3f("u_primary_color", primary[0], primary[1], primary[2]);
-            self.set_uniform_3f("u_secondary_color", secondary[0], secondary[1], secondary[2]);
+            self.set_uniform_3f(
+                "u_color_primary",
+                self.current_primary[0],
+                self.current_primary[1],
+                self.current_primary[2],
+            );
+            self.set_uniform_3f(
+                "u_color_secondary",
+                self.current_secondary[0],
+                self.current_secondary[1],
+                self.current_secondary[2],
+            );
             self.set_uniform_1f("u_color_weight", config.color_weight);
             self.set_uniform_1f("u_corner_radius", config.corner_radius);
             self.set_uniform_1f("u_screen_inset", config.screen_inset);
@@ -206,7 +251,10 @@ impl OverlayRenderer {
             self.set_uniform_1i("u_tracer_enabled", if config.tracer_enabled { 1 } else { 0 });
             self.set_uniform_1f("u_tracer_position", self.tracer_position);
             self.set_uniform_1f("u_tracer_tail", config.tracer_tail_length);
-            self.set_uniform_1f("u_beat_energy", if audio.beat { 1.0 } else { audio.bass_energy });
+            self.set_uniform_1f(
+                "u_beat_intensity",
+                if audio.beat { 1.0 } else { audio.bass_energy },
+            );
 
             let dir_val = match config.tracer_direction {
                 TracerDirection::Clockwise => 0,
