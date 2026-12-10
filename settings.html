@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lumn Settings</title>
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <div>
+          <h1 class="title">Lumn</h1>
+          <p id="now-playing" class="subtitle">Ambient Rim Lighting</p>
+        </div>
+        <button id="close-btn" class="close-btn" type="button">Close</button>
+      </header>
+
+      <section class="group">
+        <label class="row">
+          <span>Music Sync Mode</span>
+          <input id="mode-toggle" type="checkbox" checked />
+        </label>
+
+        <label class="row">
+          <span>Custom Colors</span>
+          <input id="override-toggle" type="checkbox" />
+        </label>
+
+        <div id="color-pickers" class="row hidden">
+          <span>Primary / Secondary</span>
+          <div class="colors">
+            <input id="primary-color" type="color" value="#38bdf8" />
+            <input id="secondary-color" type="color" value="#a855f7" />
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>Rim Thickness</span>
+            <span id="thickness-val" class="mono">22px</span>
+          </div>
+          <input id="thickness" type="range" min="6" max="90" value="22" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>Glow Spread</span>
+            <span id="spread-val" class="mono">96px</span>
+          </div>
+          <input id="glow-spread" type="range" min="20" max="260" value="96" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>Corner Radius</span>
+            <span id="radius-val" class="mono">20px</span>
+          </div>
+          <input id="corner-radius" type="range" min="0" max="48" value="20" />
+        </div>
+      </section>
+
+      <section class="group">
+        <label class="row">
+          <span>Target Monitor</span>
+          <select id="target-monitor">
+            <option value="all">All Monitors</option>
+          </select>
+        </label>
+      </section>
+    </main>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

@@ -1,52 +1,32 @@
-# Lumn for Linux (AGS v2 + Astal + GTK4 CSS)
+# Lumn for Linux (Tauri v2 + Wayland Layer-Shell)
 
-Ambient screen-edge rim lighting for Wayland, synced to music playback and album artwork.
+Ambient screen-edge rim lighting for Wayland, synced to music playback and album artwork—built with **Tauri v2** (Rust backend + TypeScript/HTML/CSS frontend) without AGS or raw OpenGL/GLSL shaders.
+
+## One-Line Install (Pre-built Binary, Zero Build Deps)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TattvaOrg/vibe/main/install.sh | sh
+```
+
+Installs the standalone `lumn` binary to `~/.local/bin/lumn` and a `.desktop` entry to `~/.local/share/applications/lumn.desktop`.
 
 ## Features
 
-- **Gaussian Edge Spill (GTK4 CSS):** Layered `inset` box-shadows and corner radial gradients create a soft, creamy ambient glow that hugs rounded corners with zero hard lines or OpenGL shader overhead.
-- **Dynamic Album Art Palette (`AstalMpris` + `GdkPixbuf`):** Extracts the two most vibrant dominant colors from playing media (filtering out muddy grays, blacks, and whites) and cross-fades smoothly over `500ms`.
-- **Audio-Reactive Beat Sync (`AstalCava` + PipeWire):** Reads low-frequency bass bars (20–150 Hz) at 60 FPS with fast attack and smooth exponential decay.
-- **Zero-Intrusion Click-Through Overlay:** Fullscreen `Astal.Layer.OVERLAY` window with `Astal.Exclusivity.IGNORE` and an empty `Cairo.Region` input mask so all clicks, scrolls, and keybinds pass straight through.
-- **Idle Zero-CPU Fade-Out:** Smoothly fades to `0%` opacity and stops polling when playback pauses or goes silent.
-- **System Tray & Settings Popover:** Tune Music Sync vs. Static mode, custom hex colors, rim thickness, glow spread, corner radius, and target monitor (`all` or specific connector), persisted to `~/.config/ags/lumn/config.json`.
+- **Creamy Gaussian Edge Spill (CSS):** Layered `inset` box-shadows and corner radial gradients composited natively by WebKitGTK, with smooth `500ms` color cross-fades and `80ms` beat-reactive spread.
+- **Click-Through Wayland Layer-Shell Overlay:** `gtk-layer-shell` (`Layer::Overlay`, `exclusive_zone(-1)`, `KeyboardMode::None`, empty `cairo::Region` input shape) so all clicks, scrolls, and keybinds pass straight through.
+- **PipeWire Loopback Bass Detection:** `pipewire-rs` (`stream.capture.sink = true`) + `rustfft` isolates 20–150 Hz bass with fast attack and smooth decay, pausing emission when silent (0% CPU at idle).
+- **Dynamic Album Art Colors:** `zbus` MPRIS2 listener + `image` / `color-thief` extracts the two most vibrant dominant colors (filtering out darks, muddy grays, and whites) from `file://` and `https://` artwork.
+- **System Tray & Matte-Dark Settings UI:** Toggle Music Sync vs. Static mode, custom hex color overrides, rim thickness, glow spread, corner radius, and target monitor (`~/.config/lumn-tauri/config.json`).
 
-## System Dependencies
+## Building from Source (`cargo tauri dev` / `cargo tauri build`)
 
-### Arch Linux (AUR / Extra)
-```bash
-sudo pacman -S cava gtk4-layer-shell
-yay -S aylurs-gtk-shell libastal-mpris libastal-cava libastal-tray
-```
+Required Linux system packages:
 
-### Fedora (COPR `solopasha/hyprland` or `astal`)
-```bash
-sudo dnf install cava gtk4-layer-shell aylurs-gtk-shell libastal-mpris libastal-cava libastal-tray
-```
-
-### Ubuntu / Debian
-Install `cava` and `libgtk4-layer-shell0` from `apt`, and install `ags` + `libastal` (`astal-io`, `astal-gtk4`, `astal-mpris`, `astal-cava`, `astal-tray`) from the official Astal/AGS releases.
-
-## Installation & Usage
+- **Arch Linux:** `sudo pacman -S webkit2gtk-4.1 gtk3 gtk-layer-shell pipewire dbus libayatana-appindicator`
+- **Ubuntu / Debian:** `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libgtk-layer-shell-dev libpipewire-0.3-dev libspa-0.2-dev libdbus-1-dev libayatana-appindicator3-dev`
+- **Fedora:** `sudo dnf install webkit2gtk4.1-devel gtk3-devel gtk-layer-shell-devel pipewire-devel dbus-devel libayatana-appindicator-gtk3-devel`
 
 ```bash
-./install.sh
-ags run -d ~/.config/ags/lumn
+npm install
+npm run tauri dev
 ```
-
-Toggle the floating settings popover or switch modes via IPC:
-```bash
-ags request -i lumn toggle-settings
-ags request -i lumn toggle-mode
-```
-
-## Project Structure
-
-- `app.ts` — Multi-monitor overlay orchestration, reactive state bridge, and IPC request handler
-- `widget/RimGlow.tsx` — Click-through fullscreen Wayland layer-shell overlay
-- `widget/SettingsWindow.tsx` — Matte-dark floating settings popover
-- `services/AudioSync.ts` & `services/AudioEnvelope.ts` — `AstalCava` PipeWire bass envelope tracker
-- `services/AlbumColors.ts` & `services/ColorMath.ts` — `AstalMpris` listener + `GdkPixbuf` vibrant color extractor
-- `services/CssBridge.ts` — Dynamic `Gtk.CssProvider` for layered inset glow styles
-- `services/Config.ts` — `~/.config/ags/lumn/config.json` persistence & hot-reload
-- `style.scss` / `style.css` — GTK4 theme and glow transition styles
