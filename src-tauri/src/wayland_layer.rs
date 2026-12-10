@@ -1,12 +1,32 @@
 use std::collections::HashSet;
+use std::ffi::CString;
+use std::os::raw::{c_char, c_int, c_void};
 
 use gtk::cairo;
 use gtk::gdk;
+use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
-use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::config::LumnConfig;
+
+#[link(name = "gtk-layer-shell")]
+extern "C" {
+    fn gtk_layer_init_for_window(window: *mut c_void);
+    fn gtk_layer_set_layer(window: *mut c_void, layer: c_int);
+    fn gtk_layer_set_anchor(window: *mut c_void, edge: c_int, anchor_to_edge: c_int);
+    fn gtk_layer_set_exclusive_zone(window: *mut c_void, exclusive_zone: c_int);
+    fn gtk_layer_set_keyboard_mode(window: *mut c_void, mode: c_int);
+    fn gtk_layer_set_namespace(window: *mut c_void, name_space: *const c_char);
+    fn gtk_layer_set_monitor(window: *mut c_void, monitor: *mut c_void);
+}
+
+const LAYER_OVERLAY: c_int = 3;
+const EDGE_LEFT: c_int = 0;
+const EDGE_RIGHT: c_int = 1;
+const EDGE_TOP: c_int = 2;
+const EDGE_BOTTOM: c_int = 3;
+const KEYBOARD_MODE_NONE: c_int = 0;
 
 /// Convert a Tauri WebviewWindow into a fullscreen click-through Wayland layer-shell overlay.
 pub fn configure_overlay_layer(window: &WebviewWindow, monitor_index: Option<usize>) {
@@ -20,20 +40,26 @@ pub fn configure_overlay_layer(window: &WebviewWindow, monitor_index: Option<usi
         gtk_win.set_visual(Some(&visual));
     }
 
-    gtk_win.init_layer_shell();
-    gtk_win.set_layer(Layer::Overlay);
-    gtk_win.set_exclusive_zone(-1);
-    gtk_win.set_keyboard_mode(KeyboardMode::None);
-    gtk_win.set_namespace("lumn-overlay");
-    gtk_win.set_anchor(Edge::Top, true);
-    gtk_win.set_anchor(Edge::Bottom, true);
-    gtk_win.set_anchor(Edge::Left, true);
-    gtk_win.set_anchor(Edge::Right, true);
+    let gtk_window_ptr = gtk_win.upcast_ref::<gtk::Window>().to_glib_none().0 as *mut c_void;
+    let ns = CString::new("lumn-overlay").expect("valid CString");
 
-    if let Some(idx) = monitor_index {
-        if let Some(display) = gdk::Display::default() {
-            if let Some(mon) = display.monitor(idx as i32) {
-                gtk_win.set_monitor(&mon);
+    unsafe {
+        gtk_layer_init_for_window(gtk_window_ptr);
+        gtk_layer_set_layer(gtk_window_ptr, LAYER_OVERLAY);
+        gtk_layer_set_exclusive_zone(gtk_window_ptr, -1);
+        gtk_layer_set_keyboard_mode(gtk_window_ptr, KEYBOARD_MODE_NONE);
+        gtk_layer_set_namespace(gtk_window_ptr, ns.as_ptr());
+        gtk_layer_set_anchor(gtk_window_ptr, EDGE_TOP, 1);
+        gtk_layer_set_anchor(gtk_window_ptr, EDGE_BOTTOM, 1);
+        gtk_layer_set_anchor(gtk_window_ptr, EDGE_LEFT, 1);
+        gtk_layer_set_anchor(gtk_window_ptr, EDGE_RIGHT, 1);
+
+        if let Some(idx) = monitor_index {
+            if let Some(display) = gdk::Display::default() {
+                if let Some(mon) = display.monitor(idx as i32) {
+                    let mon_ptr = mon.to_glib_none().0 as *mut c_void;
+                    gtk_layer_set_monitor(gtk_window_ptr, mon_ptr);
+                }
             }
         }
     }
