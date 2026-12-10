@@ -1,6 +1,5 @@
 import { Gdk } from "ags/gtk4";
 import app from "ags/gtk4/app";
-import Tray from "gi://AstalTray";
 import { createComputed } from "gnim";
 import { albumColorsService } from "./services/AlbumColors.ts";
 import { audioSyncService } from "./services/AudioSync.ts";
@@ -83,12 +82,5 @@ app.start({
 
     // Initialize floating settings popover (toggled via `ags request -i lumn toggle-settings`)
     SettingsWindow(monitors.map((m) => m.connector));
-
-    // Monitor tray service availability
-    try {
-      Tray.get_default();
-    } catch {
-      // Optional if StatusNotifierWatcher is not running
-    }
   },
 });

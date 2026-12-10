@@ -221,6 +221,42 @@ declare module "gi://cairo" {
   export default cairo;
 }
 
+declare module "gi://Gio?version=2.0" {
+  const Gio: {
+    File: {
+      new_for_path(path: string): {
+        replace_contents(
+          contents: Uint8Array,
+          etag: string | null,
+          make_backup: boolean,
+          flags: number,
+          cancellable: any,
+        ): void;
+      };
+    };
+    FileCreateFlags: {
+      REPLACE_DESTINATION: number;
+    };
+    Subprocess: {
+      new (argv: string[], flags: number): {
+        get_stdout_pipe(): any;
+        wait_async(cancellable: any, cb: (_p: any, res: any) => void): void;
+        wait_finish(res: any): boolean;
+      };
+    };
+    SubprocessFlags: {
+      NONE: number;
+      STDOUT_PIPE: number;
+      STDERR_SILENCE: number;
+    };
+    DataInputStream: new (props: { base_stream: any }) => {
+      read_line_async(priority: number, cancellable: any, cb: (_s: any, res: any) => void): void;
+      read_line_finish(res: any): [Uint8Array | null, number];
+    };
+  };
+  export default Gio;
+}
+
 declare module "*.css" {
   const content: string;
   export default content;
