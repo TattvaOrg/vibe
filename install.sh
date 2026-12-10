@@ -8,6 +8,6 @@ mkdir -p "$(dirname "$TARGET_DIR")"
 rm -rf "$TARGET_DIR"
 cp -R "$REPO_DIR" "$TARGET_DIR"
 
-echo "Installed Lumn AGS v2 widget to $TARGET_DIR"
-echo "Run with: ags run $TARGET_DIR"
+echo "Installed Lumn AGS widget to $TARGET_DIR"
+echo "Run with: ags run -d $TARGET_DIR"
 echo "Toggle settings: ags request -i lumn toggle-settings"

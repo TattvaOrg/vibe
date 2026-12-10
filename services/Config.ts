@@ -1,4 +1,6 @@
-import { GLib, Variable, monitorFile, readFile, writeFile } from "astal";
+import { monitorFile, readFile, writeFile } from "ags/file";
+import GLib from "gi://GLib?version=2.0";
+import { createState } from "gnim";
 
 export type LumnMode = "music_sync" | "static";
 
@@ -7,8 +9,8 @@ export interface LumnConfig {
   overrideColors: boolean;
   primaryColor: string;
   secondaryColor: string;
-  thickness: number; // Base rim thickness in px (8..80)
-  glowSpread: number; // Ambient outer spill in px (20..240)
+  thickness: number; // Base rim thickness in px (6..90)
+  glowSpread: number; // Ambient outer spill in px (20..260)
   opacity: number; // Master glow intensity (0.1..1.0)
   cornerRadius: number; // Screen corner radius in px (0..48)
   targetMonitor: string; // "all" or connector name e.g. "eDP-1"
@@ -61,18 +63,18 @@ export function sanitizeConfig(raw: Partial<LumnConfig>): LumnConfig {
   };
 }
 
+const [configState, setConfigState] = createState<LumnConfig>(DEFAULT_CONFIG);
+
 class ConfigService {
-  readonly state: Variable<LumnConfig>;
+  readonly state = configState;
   private writing = false;
 
   constructor() {
-    const initial = this.loadFromDisk();
-    this.state = new Variable<LumnConfig>(initial);
+    setConfigState(this.loadFromDisk());
 
-    const path = getConfigPath();
-    monitorFile(path, () => {
+    monitorFile(getConfigPath(), () => {
       if (this.writing) return;
-      this.state.set(this.loadFromDisk());
+      setConfigState(this.loadFromDisk());
     });
   }
 
@@ -107,7 +109,7 @@ class ConfigService {
 
   update(patch: Partial<LumnConfig>): void {
     const next = sanitizeConfig({ ...this.state.get(), ...patch });
-    this.state.set(next);
+    setConfigState(next);
     this.saveToDisk(next);
   }
 }

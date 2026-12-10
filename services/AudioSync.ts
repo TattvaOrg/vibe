@@ -1,10 +1,14 @@
-import { GLib, Variable } from "astal";
+import GLib from "gi://GLib?version=2.0";
 import Cava from "gi://AstalCava";
+import { createState } from "gnim";
 import { computeBassLevel, stepBassEnvelope } from "./AudioEnvelope.ts";
 
+const [bassLevel, setBassLevel] = createState<number>(0);
+const [isAudioActive, setIsAudioActive] = createState<boolean>(false);
+
 class AudioSyncService {
-  readonly bassLevel = new Variable<number>(0);
-  readonly isAudioActive = new Variable<boolean>(false);
+  readonly bassLevel = bassLevel;
+  readonly isAudioActive = isAudioActive;
 
   private currentEnvelope = 0;
   private lastSampleAtMs = 0;
@@ -39,12 +43,12 @@ class AudioSyncService {
       this.lastSampleAtMs = Date.now();
 
       if (this.currentEnvelope > 0.005) {
-        this.isAudioActive.set(true);
-        this.bassLevel.set(this.currentEnvelope);
+        setIsAudioActive(true);
+        setBassLevel(this.currentEnvelope);
         this.ensureDecayWatchdog();
       } else if (this.bassLevel.get() !== 0) {
-        this.bassLevel.set(0);
-        this.isAudioActive.set(false);
+        setBassLevel(0);
+        setIsAudioActive(false);
       }
     });
   }
@@ -59,10 +63,10 @@ class AudioSyncService {
       const silenceMs = Date.now() - this.lastSampleAtMs;
       if (silenceMs > 120) {
         this.currentEnvelope = stepBassEnvelope(this.currentEnvelope, 0);
-        this.bassLevel.set(this.currentEnvelope);
+        setBassLevel(this.currentEnvelope);
 
         if (this.currentEnvelope <= 0) {
-          this.isAudioActive.set(false);
+          setIsAudioActive(false);
           this.decayTimerId = null;
           return false; // Stop timer at idle -> 0% CPU
         }
