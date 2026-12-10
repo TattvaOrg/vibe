@@ -1,5 +1,5 @@
-import { Astal, type GdkMonitor } from "astal/gtk4";
-import app from "astal/gtk4/app";
+import { Astal, type GdkMonitor } from "ags/gtk4";
+import app from "ags/gtk4/app";
 import Cairo from "gi://cairo";
 
 export interface RimGlowProps {
@@ -27,7 +27,7 @@ export default function RimGlow({ gdkmonitor, connector }: RimGlowProps) {
       focusable={false}
       canTarget={false}
       visible={true}
-      setup={(win: any) => {
+      $={(win: any) => {
         const applyClickThrough = () => {
           const surface = win.get_surface();
           if (surface) {

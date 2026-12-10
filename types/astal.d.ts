@@ -1,42 +1,35 @@
-declare module "astal" {
-  export class Variable<T> {
-    constructor(init: T);
-    static derive<A, R>(deps: [Variable<A>], fn: (a: A) => R): Variable<R>;
-    static derive<A, B, R>(deps: [Variable<A>, Variable<B>], fn: (a: A, b: B) => R): Variable<R>;
-    static derive<A, B, C, R>(deps: [Variable<A>, Variable<B>, Variable<C>], fn: (a: A, b: B, c: C) => R): Variable<R>;
-    static derive<A, B, C, D, R>(
-      deps: [Variable<A>, Variable<B>, Variable<C>, Variable<D>],
-      fn: (a: A, b: B, c: C, d: D) => R,
-    ): Variable<R>;
-    static derive<T extends unknown[], R>(deps: Variable<unknown>[], fn: (...args: T) => R): Variable<R>;
+declare module "gnim" {
+  export interface Accessor<T> {
+    (): T;
+    <R>(transform: (value: T) => R): Accessor<R>;
     get(): T;
-    set(value: T): void;
-    subscribe(callback: (value: T) => void): () => void;
-    drop(): void;
+    subscribe(callback: () => void): () => void;
   }
 
-  export const GLib: {
+  export type Setter<T> = (value: T | ((prev: T) => T)) => void;
+
+  export function createState<T>(init: T): [Accessor<T>, Setter<T>];
+  export function createComputed<R>(fn: () => R): Accessor<R>;
+}
+
+declare module "ags/file" {
+  export function readFile(path: string): string;
+  export function writeFile(path: string, content: string): void;
+  export function monitorFile(path: string, callback: () => void): { cancel(): void };
+}
+
+declare module "gi://GLib?version=2.0" {
+  const GLib: {
     get_user_config_dir(): string;
     mkdir_with_parents(path: string, mode: number): number;
     timeout_add(priority: number, interval: number, fn: () => boolean): number;
     source_remove(id: number): boolean;
     PRIORITY_DEFAULT: number;
   };
-
-  export function readFile(path: string): string;
-  export function writeFile(path: string, content: string): void;
-  export function monitorFile(path: string, callback: () => void): { cancel(): void };
-  export function bind<T>(variable: Variable<T>): {
-    as<R>(transform: (value: T) => R): R;
-  };
+  export default GLib;
 }
 
-declare module "*.css" {
-  const content: string;
-  export default content;
-}
-
-declare module "astal/gtk4" {
+declare module "ags/gtk4" {
   export const Astal: {
     Layer: {
       BACKGROUND: number;
@@ -76,12 +69,6 @@ declare module "astal/gtk4" {
       HORIZONTAL: number;
       VERTICAL: number;
     };
-    Align: {
-      FILL: number;
-      START: number;
-      END: number;
-      CENTER: number;
-    };
     STYLE_PROVIDER_PRIORITY_APPLICATION: number;
     Window: any;
     Box: any;
@@ -90,8 +77,8 @@ declare module "astal/gtk4" {
     Scale: any;
     Button: any;
     ColorDialog: new () => any;
-    ColorDialogButton: any;
-    DropDown: any;
+    ColorDialogButton: new (props?: any) => any;
+    DropDown: new (props?: any) => any;
     StringList: {
       new (strings: string[]): any;
     };
@@ -121,18 +108,9 @@ declare module "astal/gtk4" {
     get_model(): string | null;
     get_geometry(): { x: number; y: number; width: number; height: number };
   }
-
-  export function hook(widget: any, object: any, signal: string, callback: (...args: any[]) => void): void;
-
-  export namespace JSX {
-    type Element = any;
-    interface IntrinsicElements {
-      [elemName: string]: any;
-    }
-  }
 }
 
-declare module "astal/gtk4/jsx-runtime" {
+declare module "ags/gtk4/jsx-runtime" {
   export function jsx(type: any, props: any, key?: any): any;
   export function jsxs(type: any, props: any, key?: any): any;
   export const Fragment: unique symbol;
@@ -144,13 +122,13 @@ declare module "astal/gtk4/jsx-runtime" {
   }
 }
 
-declare module "astal/gtk4/app" {
+declare module "ags/gtk4/app" {
   const app: {
     start(config: {
       css?: string;
       instanceName?: string;
-      main(): void;
-      requestHandler?(request: string, res: (response: string) => void): void;
+      main(...argv: string[]): void;
+      requestHandler?(argv: string[], res: (response: string) => void): void;
     }): void;
     get_monitors(): any[];
     get_window(name: string): any;
@@ -243,10 +221,7 @@ declare module "gi://cairo" {
   export default cairo;
 }
 
-declare module "gi://Gio" {
-  const Gio: {
-    Menu: new () => any;
-    SimpleActionGroup: new () => any;
-  };
-  export default Gio;
+declare module "*.css" {
+  const content: string;
+  export default content;
 }

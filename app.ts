@@ -1,7 +1,7 @@
-import { Variable } from "astal";
-import { Gdk } from "astal/gtk4";
-import app from "astal/gtk4/app";
+import { Gdk } from "ags/gtk4";
+import app from "ags/gtk4/app";
 import Tray from "gi://AstalTray";
+import { createComputed } from "gnim";
 import { albumColorsService } from "./services/AlbumColors.ts";
 import { audioSyncService } from "./services/AudioSync.ts";
 import { configService, type LumnConfig } from "./services/Config.ts";
@@ -28,7 +28,8 @@ function getMonitors(): { monitor: any; connector: string }[] {
 app.start({
   instanceName: "lumn",
   css: style,
-  requestHandler(request: string, res: (response: string) => void) {
+  requestHandler(argv: string[], res: (response: string) => void) {
+    const request = argv[0] ?? "";
     if (request === "settings" || request === "toggle-settings") {
       app.toggle_window(SETTINGS_WINDOW_NAME);
       res("ok");
@@ -64,20 +65,12 @@ app.start({
     };
 
     // Reactively update CSS glow whenever config, album art, bass, or playback state changes
-    const renderState = Variable.derive(
-      [
-        configService.state,
-        albumColorsService.colors,
-        audioSyncService.bassLevel,
-        albumColorsService.isPlaying,
-      ],
-      (config, albumColors, bassLevel, isPlaying) => ({
-        config,
-        albumColors,
-        bassLevel,
-        isPlaying,
-      }),
-    );
+    const renderState = createComputed(() => ({
+      config: configService.state(),
+      albumColors: albumColorsService.colors(),
+      bassLevel: audioSyncService.bassLevel(),
+      isPlaying: albumColorsService.isPlaying(),
+    }));
 
     const applyNow = () => {
       const state = renderState.get();
@@ -88,10 +81,10 @@ app.start({
     renderState.subscribe(applyNow);
     applyNow();
 
-    // Initialize floating settings popover (toggled via `ags request toggle-settings` or tray)
+    // Initialize floating settings popover (toggled via `ags request -i lumn toggle-settings`)
     SettingsWindow(monitors.map((m) => m.connector));
 
-    // Monitor tray service availability (AGS v2 tray / status integration)
+    // Monitor tray service availability
     try {
       Tray.get_default();
     } catch {

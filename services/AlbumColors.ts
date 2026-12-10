@@ -1,6 +1,6 @@
-import { Variable } from "astal";
 import Mpris, { type Player } from "gi://AstalMpris";
 import GdkPixbuf from "gi://GdkPixbuf";
+import { createState } from "gnim";
 import { extractVibrantColorsFromPixels } from "./ColorMath.ts";
 
 export interface NowPlayingInfo {
@@ -11,14 +11,18 @@ export interface NowPlayingInfo {
 
 const DEFAULT_PALETTE: [string, string] = ["#38bdf8", "#a855f7"];
 
+const [colors, setColors] = createState<[string, string]>(DEFAULT_PALETTE);
+const [isPlaying, setIsPlaying] = createState<boolean>(false);
+const [nowPlaying, setNowPlaying] = createState<NowPlayingInfo>({
+  title: "",
+  artist: "",
+  coverArt: "",
+});
+
 class AlbumColorsService {
-  readonly colors = new Variable<[string, string]>(DEFAULT_PALETTE);
-  readonly isPlaying = new Variable<boolean>(false);
-  readonly nowPlaying = new Variable<NowPlayingInfo>({
-    title: "",
-    artist: "",
-    coverArt: "",
-  });
+  readonly colors = colors;
+  readonly isPlaying = isPlaying;
+  readonly nowPlaying = nowPlaying;
 
   private mpris = Mpris.get_default();
   private playerSignals = new Map<string, number[]>();
@@ -64,16 +68,16 @@ class AlbumColorsService {
       players[0];
 
     if (!active) {
-      this.isPlaying.set(false);
-      this.nowPlaying.set({ title: "", artist: "", coverArt: "" });
+      setIsPlaying(false);
+      setNowPlaying({ title: "", artist: "", coverArt: "" });
       return;
     }
 
     const playing = active.playbackStatus === Mpris.PlaybackStatus.PLAYING;
-    this.isPlaying.set(playing);
+    setIsPlaying(playing);
 
     const coverArt = active.coverArt || "";
-    this.nowPlaying.set({
+    setNowPlaying({
       title: active.title || "",
       artist: active.artist || "",
       coverArt,
@@ -104,7 +108,7 @@ class AlbumColorsService {
         channels,
         DEFAULT_PALETTE,
       );
-      this.colors.set(palette);
+      setColors(palette);
     } catch (err) {
       console.warn("[lumn] Could not extract album art colors:", err);
     }

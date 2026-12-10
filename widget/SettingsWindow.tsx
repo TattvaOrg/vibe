@@ -1,6 +1,5 @@
-import { bind } from "astal";
-import { Astal, Gdk, Gtk } from "astal/gtk4";
-import app from "astal/gtk4/app";
+import { Astal, Gdk, Gtk } from "ags/gtk4";
+import app from "ags/gtk4/app";
 import { albumColorsService } from "../services/AlbumColors.ts";
 import { configService, type LumnConfig } from "../services/Config.ts";
 
@@ -40,7 +39,7 @@ export default function SettingsWindow(connectors: string[]) {
           <box orientation={Gtk.Orientation.VERTICAL} hexpand>
             <label label="Lumn" xalign={0} cssClasses={["lumn-title"]} />
             <label
-              label={bind(albumColorsService.nowPlaying).as((n) =>
+              label={albumColorsService.nowPlaying((n) =>
                 n.title ? `${n.title}${n.artist ? ` — ${n.artist}` : ""}` : "Ambient Rim Lighting",
               )}
               xalign={0}
@@ -60,9 +59,11 @@ export default function SettingsWindow(connectors: string[]) {
           <label label="Music Sync Mode" xalign={0} hexpand />
           <switch
             active={cfg.mode === "music_sync"}
-            onNotifyActive={(sw: any) =>
-              configService.update({ mode: sw.active ? "music_sync" : "static" })
-            }
+            $={(sw: any) => {
+              sw.connect("notify::active", () => {
+                configService.update({ mode: sw.active ? "music_sync" : "static" });
+              });
+            }}
           />
         </box>
 
@@ -71,9 +72,11 @@ export default function SettingsWindow(connectors: string[]) {
           <label label="Custom Colors" xalign={0} hexpand />
           <switch
             active={cfg.overrideColors}
-            onNotifyActive={(sw: any) =>
-              configService.update({ overrideColors: sw.active })
-            }
+            $={(sw: any) => {
+              sw.connect("notify::active", () => {
+                configService.update({ overrideColors: sw.active });
+              });
+            }}
           />
         </box>
 
@@ -81,26 +84,30 @@ export default function SettingsWindow(connectors: string[]) {
         <box
           orientation={Gtk.Orientation.HORIZONTAL}
           spacing={12}
-          visible={bind(configService.state).as((c: LumnConfig) => c.overrideColors)}
+          visible={configService.state((c: LumnConfig) => c.overrideColors)}
           cssClasses={["lumn-row"]}
+          $={(box: any) => {
+            const pBtn = new Gtk.ColorDialogButton({
+              dialog: new Gtk.ColorDialog(),
+              rgba: parseHexToRgba(cfg.primaryColor),
+            });
+            pBtn.connect("notify::rgba", () => {
+              configService.update({ primaryColor: rgbaToHex(pBtn.rgba) });
+            });
+
+            const sBtn = new Gtk.ColorDialogButton({
+              dialog: new Gtk.ColorDialog(),
+              rgba: parseHexToRgba(cfg.secondaryColor),
+            });
+            sBtn.connect("notify::rgba", () => {
+              configService.update({ secondaryColor: rgbaToHex(sBtn.rgba) });
+            });
+
+            box.append(pBtn);
+            box.append(sBtn);
+          }}
         >
-          <label label="Primary" xalign={0} />
-          <Gtk.ColorDialogButton
-            dialog={new Gtk.ColorDialog()}
-            rgba={parseHexToRgba(cfg.primaryColor)}
-            onNotifyRgba={(btn: any) =>
-              configService.update({ primaryColor: rgbaToHex(btn.rgba) })
-            }
-          />
-          <box hexpand />
-          <label label="Secondary" xalign={0} />
-          <Gtk.ColorDialogButton
-            dialog={new Gtk.ColorDialog()}
-            rgba={parseHexToRgba(cfg.secondaryColor)}
-            onNotifyRgba={(btn: any) =>
-              configService.update({ secondaryColor: rgbaToHex(btn.rgba) })
-            }
-          />
+          <label label="Primary / Secondary" xalign={0} hexpand />
         </box>
 
         {/* Glow Thickness */}
@@ -108,7 +115,7 @@ export default function SettingsWindow(connectors: string[]) {
           <box orientation={Gtk.Orientation.HORIZONTAL}>
             <label label="Rim Thickness" xalign={0} hexpand />
             <label
-              label={bind(configService.state).as((c: LumnConfig) => `${Math.round(c.thickness)}px`)}
+              label={configService.state((c: LumnConfig) => `${Math.round(c.thickness)}px`)}
               cssClasses={["lumn-value"]}
             />
           </box>
@@ -116,7 +123,10 @@ export default function SettingsWindow(connectors: string[]) {
             min={6}
             max={90}
             value={cfg.thickness}
-            onDragged={(s: any) => configService.update({ thickness: s.value })}
+            onChangeValue={(_s: any, _type: any, val: number) => {
+              configService.update({ thickness: val });
+              return false;
+            }}
           />
         </box>
 
@@ -125,7 +135,7 @@ export default function SettingsWindow(connectors: string[]) {
           <box orientation={Gtk.Orientation.HORIZONTAL}>
             <label label="Glow Spread" xalign={0} hexpand />
             <label
-              label={bind(configService.state).as((c: LumnConfig) => `${Math.round(c.glowSpread)}px`)}
+              label={configService.state((c: LumnConfig) => `${Math.round(c.glowSpread)}px`)}
               cssClasses={["lumn-value"]}
             />
           </box>
@@ -133,7 +143,10 @@ export default function SettingsWindow(connectors: string[]) {
             min={20}
             max={260}
             value={cfg.glowSpread}
-            onDragged={(s: any) => configService.update({ glowSpread: s.value })}
+            onChangeValue={(_s: any, _type: any, val: number) => {
+              configService.update({ glowSpread: val });
+              return false;
+            }}
           />
         </box>
 
@@ -142,7 +155,7 @@ export default function SettingsWindow(connectors: string[]) {
           <box orientation={Gtk.Orientation.HORIZONTAL}>
             <label label="Corner Radius" xalign={0} hexpand />
             <label
-              label={bind(configService.state).as((c: LumnConfig) => `${Math.round(c.cornerRadius)}px`)}
+              label={configService.state((c: LumnConfig) => `${Math.round(c.cornerRadius)}px`)}
               cssClasses={["lumn-value"]}
             />
           </box>
@@ -150,21 +163,31 @@ export default function SettingsWindow(connectors: string[]) {
             min={0}
             max={48}
             value={cfg.cornerRadius}
-            onDragged={(s: any) => configService.update({ cornerRadius: s.value })}
+            onChangeValue={(_s: any, _type: any, val: number) => {
+              configService.update({ cornerRadius: val });
+              return false;
+            }}
           />
         </box>
 
         {/* Monitor Selector */}
-        <box orientation={Gtk.Orientation.HORIZONTAL} spacing={12} cssClasses={["lumn-row"]}>
-          <label label="Target Monitor" xalign={0} hexpand />
-          <Gtk.DropDown
-            model={new Gtk.StringList(monitorOptions)}
-            selected={Math.max(0, monitorOptions.indexOf(cfg.targetMonitor))}
-            onNotifySelected={(dd: any) => {
+        <box
+          orientation={Gtk.Orientation.HORIZONTAL}
+          spacing={12}
+          cssClasses={["lumn-row"]}
+          $={(box: any) => {
+            const dd = new Gtk.DropDown({
+              model: new Gtk.StringList(monitorOptions),
+              selected: Math.max(0, monitorOptions.indexOf(cfg.targetMonitor)),
+            });
+            dd.connect("notify::selected", () => {
               const chosen = monitorOptions[dd.selected] ?? "all";
               configService.update({ targetMonitor: chosen });
-            }}
-          />
+            });
+            box.append(dd);
+          }}
+        >
+          <label label="Target Monitor" xalign={0} hexpand />
         </box>
       </box>
     </window>

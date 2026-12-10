@@ -31,7 +31,7 @@ Install `cava` and `libgtk4-layer-shell0` from `apt`, and install `ags` + `libas
 
 ```bash
 ./install.sh
-ags run ~/.config/ags/lumn
+ags run -d ~/.config/ags/lumn
 ```
 
 Toggle the floating settings popover or switch modes via IPC:

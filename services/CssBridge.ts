@@ -1,4 +1,4 @@
-import { Gdk, Gtk } from "astal/gtk4";
+import { Gdk, Gtk } from "ags/gtk4";
 import type { LumnConfig } from "./Config.ts";
 
 function hexToRgba(hex: string, alpha: number): string {
